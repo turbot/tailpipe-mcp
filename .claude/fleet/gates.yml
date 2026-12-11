@@ -14,7 +14,8 @@
 # mocked, and the integration tests use an in-memory DuckDB with the SQL files in test/fixtures/.
 
 never_run:
-  - npm publish       # publishes @turbot/tailpipe-mcp to npm; a release goes out through Shipyard only
+  - npm publish       # publishes @turbot/tailpipe-mcp to npm; a release goes out through the release workflow only
+  - gh workflow run   # starts a real workflow run on GitHub, such as the release workflow
   - npm start         # starts the server; with no init-script argument it runs the machine's tailpipe CLI
   - npm run start     #   against the person's own Tailpipe data, and waits on stdin. Use `node dist/index.js <fixture.sql>`
   - tailpipe collect  # pulls logs from the person's real cloud accounts and services with their credentials
