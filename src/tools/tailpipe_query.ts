@@ -1,4 +1,4 @@
-import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import type { Tool } from "../types/tool.js";
 import { logger } from "../services/logger.js";
 import { DatabaseService } from "../services/database.js";
 import { stringifyResponse } from '../utils/format.js';

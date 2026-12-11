@@ -1,5 +1,5 @@
 import { jest } from "@jest/globals";
-import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import type { Tool } from "../../../src/types/tool.js";
 
 type LoggerFn = (...args: any[]) => void;
 type CreateFn = (path?: string) => Promise<any>;
