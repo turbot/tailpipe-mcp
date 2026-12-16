@@ -25,7 +25,8 @@ const TEXT_TYPE_IDS: ReadonlySet<DuckDBTypeId> = new Set([
  * Converts a DuckDB value to the plain JavaScript value `tailpipe_query` has always returned:
  * bigint, Date, number, string, array and object as DuckDB's JavaScript conversion gives them, except that
  *  - a TIME or TIMETZ is its text form ("03:04:05"), not a bigint or an object,
- *  - a MAP is DuckDB's text form, "{key=value, key2=value2}", not a list of entries (a nested value inside it is shown as DuckDB's JavaScript client prints it),
+ *  - a MAP nested in a list or struct is "{key=value, key2=value2}", not a list of entries (a top-level MAP column is
+ *    written by DuckDB itself, in DatabaseService.runQuery),
  *  - an INTERVAL is {months, days, micros} with micros as a number, so it can be written as JSON,
  *  - a date or timestamp JavaScript cannot hold (infinity, a year beyond Date's range) is null, not an error.
  */

@@ -54,6 +54,15 @@ describe("tailpipe_query result values", () => {
     expect(rows).toEqual([{ t: "03:04:05", tz: "03:04:05+02", m: "{env=5, tier=7}", ms: "{k=v}", empty: "{}" }]);
   });
 
+  it("writes a MAP column as DuckDB does, with NULL, quoting and timestamps", async () => {
+    const rows = await query(`SELECT MAP {'a,b': 'x=y', 'c': NULL, 'd': ''} AS m, MAP {'t': TIMESTAMP '2024-01-02 03:04:05'} AS mt,
+      CAST(NULL AS MAP(VARCHAR, INTEGER)) AS nothing, MAP {'k': 1} AS dup, MAP {'k': 2} AS dup2`);
+
+    expect(rows).toEqual([{
+      m: "{'a,b'='x=y', c=NULL, d=''}", mt: "{t='2024-01-02 03:04:05'}", nothing: null, dup: "{k=1}", dup2: "{k=2}"
+    }]);
+  });
+
   it("returns an INTERVAL as months, days and micros", async () => {
     const rows = await query(`SELECT INTERVAL 3 DAY + INTERVAL 2 HOUR AS iv`);
 
