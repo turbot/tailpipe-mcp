@@ -1,10 +1,10 @@
 import { resolve } from "path";
 import { existsSync, readFileSync } from "fs";
 import { logger } from "./logger.js";
-import { DuckDBInstance, DuckDBConnection, DuckDBTypeId } from '@duckdb/node-api';
+import { DuckDBInstance, DuckDBConnection } from '@duckdb/node-api';
 import { executeCommand } from "../utils/command.js";
 import nodeSqlParser from "node-sql-parser";
-import { tailpipeValueConverter } from "../utils/duckdb-values.js";
+import { readRowObjects } from "../utils/duckdb-values.js";
 import { buildTailpipeCommand, getTailpipeEnv } from "../utils/tailpipe.js";
 
 export type DatabaseSourceType = 'cli-arg' | 'tailpipe';
@@ -233,28 +233,7 @@ export class DatabaseService {
       await this.connection!.runAndReadAll(sql, params) :
       await this.connection!.runAndReadAll(sql);
 
-    const rows = reader.convertRowObjects(tailpipeValueConverter);
-
-    // A MAP column is returned as DuckDB's own text for it, so DuckDB writes it (quoting, NULL, commas in a key)
-    const mapColumns = reader.columnTypes()
-      .map((type, index) => ({ type, index }))
-      .filter(({ type }) => type.typeId === DuckDBTypeId.MAP);
-
-    if (mapColumns.length > 0) {
-      const names = reader.deduplicatedColumnNames();
-      const rawRows = reader.getRows();
-
-      for (let rowIndex = 0; rowIndex < rawRows.length; rowIndex++) {
-        for (const { type, index } of mapColumns) {
-          const cell = rawRows[rowIndex][index];
-          rows[rowIndex][names[index]] = cell === null || cell === undefined
-            ? null
-            : (await this.connection!.runAndReadAll('SELECT CAST(? AS VARCHAR)', [cell], [type])).getRows()[0][0] as string;
-        }
-      }
-    }
-
-    return rows;
+    return readRowObjects(reader, this.connection!);
   }
 
   async close(): Promise<void> {

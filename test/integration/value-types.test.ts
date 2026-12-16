@@ -63,6 +63,29 @@ describe("tailpipe_query result values", () => {
     }]);
   });
 
+  it("writes a MAP inside a list or a struct as DuckDB does, with NULL and quoting", async () => {
+    const rows = await query(`SELECT [MAP {'a,b': 'x=y', 'c': NULL}, NULL, MAP {'k': 'v'}] AS l,
+      {'s': MAP {'q=r': NULL, 't': TIMESTAMP '2024-01-02 03:04:05'}, 'n': 1} AS st,
+      [{'inner': [MAP {'it''s': 1}]}] AS deep`);
+
+    expect(rows).toEqual([{
+      l: ["{'a,b'='x=y', c=NULL}", null, "{k=v}"],
+      st: { s: "{'q=r'=NULL, t='2024-01-02 03:04:05'}", n: 1 },
+      deep: [{ inner: ["{'it\\'s'=1}"] }]
+    }]);
+  });
+
+  it("writes every row's MAPs, of more than one MAP type, each in its own place", async () => {
+    const rows = await query(`SELECT i, MAP {'row': i} AS m, [MAP {'k,' || i: NULL}] AS l
+      FROM range(3) t(i) ORDER BY i`);
+
+    expect(rows).toEqual([
+      { i: 0, m: "{row=0}", l: ["{'k,0'=NULL}"] },
+      { i: 1, m: "{row=1}", l: ["{'k,1'=NULL}"] },
+      { i: 2, m: "{row=2}", l: ["{'k,2'=NULL}"] }
+    ]);
+  });
+
   it("returns an INTERVAL as months, days and micros", async () => {
     const rows = await query(`SELECT INTERVAL 3 DAY + INTERVAL 2 HOUR AS iv`);
 
