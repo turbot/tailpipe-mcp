@@ -47,10 +47,11 @@ describe("tailpipe_query result values", () => {
     }]);
   });
 
-  it("returns a TIME, a TIMETZ and a MAP as text", async () => {
-    const rows = await query(`SELECT TIME '03:04:05' AS t, TIMETZ '03:04:05+02' AS tz, MAP {'env': 5} AS m`);
+  it("returns a TIME, a TIMETZ and a MAP as DuckDB's text", async () => {
+    const rows = await query(`SELECT TIME '03:04:05' AS t, TIMETZ '03:04:05+02' AS tz, MAP {'env': 5, 'tier': 7} AS m,
+      MAP {'k': 'v'} AS ms, MAP {} AS empty`);
 
-    expect(rows).toEqual([{ t: "03:04:05", tz: "03:04:05+02", m: "{'env': 5}" }]);
+    expect(rows).toEqual([{ t: "03:04:05", tz: "03:04:05+02", m: "{env=5, tier=7}", ms: "{k=v}", empty: "{}" }]);
   });
 
   it("returns an INTERVAL as months, days and micros", async () => {

@@ -18,14 +18,14 @@ const DATE_TYPE_IDS: ReadonlySet<DuckDBTypeId> = new Set([
 const TEXT_TYPE_IDS: ReadonlySet<DuckDBTypeId> = new Set([
   DuckDBTypeId.TIME,
   DuckDBTypeId.TIME_NS,
-  DuckDBTypeId.TIME_TZ,
-  DuckDBTypeId.MAP
+  DuckDBTypeId.TIME_TZ
 ]);
 
 /**
  * Converts a DuckDB value to the plain JavaScript value `tailpipe_query` has always returned:
  * bigint, Date, number, string, array and object as DuckDB's JavaScript conversion gives them, except that
- *  - a TIME, TIMETZ or MAP is its text form ("03:04:05"), not a bigint, an object or a list of entries,
+ *  - a TIME or TIMETZ is its text form ("03:04:05"), not a bigint or an object,
+ *  - a MAP is DuckDB's text form, "{key=value, key2=value2}", not a list of entries (a nested value inside it is shown as DuckDB's JavaScript client prints it),
  *  - an INTERVAL is {months, days, micros} with micros as a number, so it can be written as JSON,
  *  - a date or timestamp JavaScript cannot hold (infinity, a year beyond Date's range) is null, not an error.
  */
@@ -36,6 +36,11 @@ export const tailpipeValueConverter: DuckDBValueConverter<JS> = (value, type, co
 
   if (TEXT_TYPE_IDS.has(type.typeId)) {
     return String(value);
+  }
+
+  if (type.typeId === DuckDBTypeId.MAP) {
+    const entries = (value as { entries: { key: unknown; value: unknown }[] }).entries;
+    return `{${entries.map(entry => `${String(entry.key)}=${String(entry.value)}`).join(', ')}}`;
   }
 
   if (type.typeId === DuckDBTypeId.INTERVAL) {
