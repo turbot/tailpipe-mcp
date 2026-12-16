@@ -16,10 +16,15 @@ permissions:
   contents: read
 
 jobs:
-  # The release build uses Node 22, so this does too. `npm test` is the test the release candidate runs:
-  # the jest suite. It mocks the Tailpipe CLI and its integration tests use an in-memory DuckDB, so it needs no Tailpipe install.
+  # Node 22 is the oldest line the package supports and the one the release build uses; Node 26 is the newest LTS line.
+  # `npm test` is the test the release candidate runs: the jest suite. It mocks the Tailpipe CLI and its integration
+  # tests use an in-memory DuckDB, so it needs no Tailpipe install. DuckDB comes as a prebuilt binary, so `npm ci` is quick on both.
   build:
-    name: build and test
+    name: build and test (Node ${{ matrix.node-version }})
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22, 26]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -28,7 +33,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: ${{ matrix.node-version }}
       - run: npm ci
       - run: npm run build
       - run: npm test

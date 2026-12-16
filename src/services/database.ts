@@ -1,14 +1,10 @@
 import { resolve } from "path";
 import { existsSync, readFileSync } from "fs";
 import { logger } from "./logger.js";
-import duckdb from 'duckdb';
+import { DuckDBInstance, DuckDBConnection } from '@duckdb/node-api';
 import { executeCommand } from "../utils/command.js";
 import nodeSqlParser from "node-sql-parser";
 import { buildTailpipeCommand, getTailpipeEnv } from "../utils/tailpipe.js";
-
-// Define types for DuckDB callback parameters
-type DuckDBError = Error | null;
-type DuckDBRow = Record<string, any>;
 
 export type DatabaseSourceType = 'cli-arg' | 'tailpipe';
 
@@ -55,8 +51,8 @@ export function parseSqlStatements(script: string): string[] {
 }
 
 export class DatabaseService {
-  private db: duckdb.Database | null = null;
-  private connection: duckdb.Connection | null = null;
+  private db: DuckDBInstance | null = null;
+  private connection: DuckDBConnection | null = null;
   private config: DatabaseConfig;
   private isConnecting: boolean = false;
 
@@ -205,20 +201,15 @@ export class DatabaseService {
     try {
       logger.debug(`Initializing DuckDB with init script: ${this.config.initScriptPath}`);
       // Use in-memory database and execute init script to bootstrap session
-      this.db = new duckdb.Database(':memory:');
-      this.connection = this.db.connect();
+      this.db = await DuckDBInstance.create(':memory:');
+      this.connection = await this.db.connect();
 
       // Read and execute the init script sequentially
       const script = readFileSync(this.config.initScriptPath, 'utf8');
       const statements = parseSqlStatements(script);
 
       for (const statement of statements) {
-        await new Promise<void>((resolve, reject) => {
-          this.connection!.run(statement, (err: DuckDBError) => {
-            if (err) return reject(err);
-            resolve();
-          });
-        });
+        await this.connection.run(statement);
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -236,19 +227,12 @@ export class DatabaseService {
   }
 
   private async runQuery(sql: string, params: any[]): Promise<any[]> {
-    return new Promise((resolve, reject) => {
-      const queryFn = params.length > 0 ? 
-        (callback: any) => this.connection!.all(sql, params, callback) :
-        (callback: any) => this.connection!.all(sql, callback);
-        
-      queryFn((err: DuckDBError, rows: DuckDBRow[]) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve(rows || []);
-        }
-      });
-    });
+    // Read every row, converting each value to plain JavaScript (bigint, Date, number, string, array, object)
+    const reader = params.length > 0 ?
+      await this.connection!.runAndReadAll(sql, params) :
+      await this.connection!.runAndReadAll(sql);
+
+    return reader.getRowObjectsJS();
   }
 
   async close(): Promise<void> {
@@ -257,7 +241,7 @@ export class DatabaseService {
     try {
       if (this.connection) {
         logger.debug('Closing database connection');
-        this.connection.close();
+        this.connection.closeSync();
         this.connection = null;
       }
     } catch (error) {
@@ -267,7 +251,7 @@ export class DatabaseService {
     try {
       if (this.db) {
         logger.debug('Closing database');
-        await new Promise<void>((resolve) => this.db!.close(() => resolve()));
+        this.db.closeSync();
         this.db = null;
       }
     } catch (error) {

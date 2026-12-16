@@ -7,7 +7,7 @@ This guide describes the local test workflow for the Tailpipe MCP server, includ
 ### Prerequisites
 
 - Node.js ≥ 22 (matches the project’s `engines.node` requirement)
-- DuckDB (bundled dependency) downloads extensions as needed
+- DuckDB (the `@duckdb/node-api` dependency, installed as a prebuilt binary) downloads extensions as needed
 - Tailpipe CLI available if you want to exercise live tooling scenarios
 
 Install project dependencies once:
@@ -43,6 +43,8 @@ The project uses Jest (with `ts-jest`) and TypeScript `isolatedModules`. The npm
 - `with-string-semicolons.sql` – strings that contain semicolons
 - `with-comments.sql` – line and block comments with semicolons
 - `complex.sql` – DuckDB extension operations and transactional statements
+
+`test/integration/ducklake-init.test.ts` builds a DuckLake-style init script in a temp folder and runs `tailpipe_query` through it. It skips itself, with a warning, when the DuckLake extension cannot be downloaded.
 
 Integration tests load these files to confirm the parser + execution pipeline handles real-world Tailpipe init scripts.
 
