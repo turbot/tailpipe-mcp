@@ -6,7 +6,7 @@ This guide describes the local test workflow for the Tailpipe MCP server, includ
 
 ### Prerequisites
 
-- Node.js ≥ 20 (matches the project’s `engines.node` requirement)
+- Node.js ≥ 22 (matches the project’s `engines.node` requirement)
 - DuckDB (bundled dependency) downloads extensions as needed
 - Tailpipe CLI available if you want to exercise live tooling scenarios
 
@@ -89,7 +89,7 @@ Keeping local runs green ensures CI remains stable.
 
 ### Troubleshooting
 
-- **ESM errors**: make sure Node 20+ is in use and commands include `node --experimental-vm-modules`.
+- **ESM errors**: make sure Node 22+ is in use and commands include `node --experimental-vm-modules`.
 - **DuckDB extension downloads**: ensure outbound network access when running integration tests the first time.
 - **Verbose logging**: set `TAILPIPE_MCP_LOG_LEVEL=debug` temporarily when diagnosing tool handlers, then revert to reduce noise.
 
