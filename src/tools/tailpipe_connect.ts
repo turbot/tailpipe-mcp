@@ -1,4 +1,4 @@
-import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import type { Tool } from "../types/tool.js";
 import { DatabaseService, type DatabaseSourceType } from "../services/database.js";
 import { logger } from "../services/logger.js";
 import { formatCommandError } from "../utils/command.js";

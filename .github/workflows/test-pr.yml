@@ -1,0 +1,44 @@
+# The test for a PR into develop. The develop branch rule requires the `test-pr` check.
+#
+# `test-pr` is a plain job of this file, not a call to another workflow: GitHub would name a called
+# job's check `test-pr / <job>`. It always runs (`if: always()`), because a job skipped by its `if:`
+# reports success to a required check. It fails when a job it needs failed or was cancelled. Its
+# `needs` lists every other job here, so a new check joins the gate by being listed there.
+
+name: test-pr
+
+on:
+  pull_request:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The release build uses Node 22, so this does too. `npm test` is the test the release candidate runs:
+  # the jest suite. It mocks the Tailpipe CLI and its integration tests use an in-memory DuckDB, so it needs no Tailpipe install.
+  build:
+    name: build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+
+  test-pr:
+    name: test-pr
+    if: always()
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = false ] || exit 1

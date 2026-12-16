@@ -2,6 +2,10 @@
   "name": "@turbot/tailpipe-mcp",
   "version": "0.2.0",
   "description": "Tailpipe MCP server to query cloud and security logs using AI.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/turbot/tailpipe-mcp.git"
+  },
   "license": "Apache-2.0",
   "author": "Turbot HQ, Inc",
   "homepage": "https://github.com/turbot/tailpipe-mcp",
@@ -17,7 +21,6 @@
     "build": "tsc && shx chmod +x dist/index.js",
     "clean": "rm -rf dist",
     "prepare": "npm run build",
-    "prepublishOnly": "npm run clean && npm run build",
     "watch": "tsc --watch",
     "start": "node dist/index.js",
     "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js",
@@ -28,7 +31,7 @@
     "test:e2e": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js test/e2e"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22"
   },
   "publishConfig": {
     "access": "public"
@@ -43,7 +46,7 @@
     "turbot-pipes"
   ],
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.6.1",
+    "@modelcontextprotocol/sdk": "^1.32.0",
     "@types/node": "^20.11.5",
     "ajv": "^8.17.1",
     "duckdb": "^1.4.0",

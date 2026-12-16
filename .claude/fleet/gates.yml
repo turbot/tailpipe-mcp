@@ -1,0 +1,39 @@
+# .claude/fleet/gates.yml — turbot/tailpipe-mcp
+#
+# What a change must run and show before an agent's PR counts as done.
+# `fleet gates owed` matches the changed paths to the kinds below and lists every
+# check and proof they owe. Every check here passed on a clean checkout after the
+# frozen install (`npm ci`), with no secret.
+#
+# Left out on purpose:
+# - A separate typecheck (`npx tsc --noEmit`): the build is `tsc`, so it already fails on a type error.
+# - `npm run test:unit`, `test:integration`, `test:e2e`: each is a part of `npm test`, which runs all three.
+# - `npm run test:coverage`: the same tests as `npm test`, plus a coverage report nothing reads.
+# - `npm run watch`, `npm run test:watch`: they never exit.
+# No test needs a live Tailpipe CLI, cloud credentials or a network service: the CLI calls are
+# mocked, and the integration tests use an in-memory DuckDB with the SQL files in test/fixtures/.
+
+never_run:
+  - npm publish       # publishes @turbot/tailpipe-mcp to npm; a release goes out through the release workflow only
+  - gh workflow run   # starts a real workflow run on GitHub, such as the release workflow
+  - npm start         # starts the server; with no init-script argument it runs the machine's tailpipe CLI
+  - npm run start     #   against the person's own Tailpipe data, and waits on stdin. Use `node dist/index.js <fixture.sql>`
+  - tailpipe collect  # pulls logs from the person's real cloud accounts and services with their credentials
+
+checks:
+  build: {run: "npm run build", cost: 1, inputs: ["src/**", "tsconfig.json"]}
+  test:  {run: "npm test", cost: 1, inputs: ["src/**", "test/**", "tsconfig.json", "jest.config.cjs"]}
+
+kinds:
+  code:
+    paths: ["src/**", "test/**"]
+    exclude: ["**/*.md"]
+    checks: [build, test]
+    show: [test]           # a test for the change, happy and unhappy path
+  tooling:                 # dependencies, compiler and test-runner config: no new test, the suite's output is the proof
+    paths: ["package.json", "package-lock.json", "tsconfig.json", "jest.config.cjs"]
+    checks: [build, test]
+    show: [output]
+  docs:
+    paths: ["**/*.md", "LICENSE", ".gitignore", ".claude/**", ".github/**"]
+    show: [none]

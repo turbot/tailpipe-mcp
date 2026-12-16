@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import type { ServerCapabilities } from "@modelcontextprotocol/sdk/types.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { DatabaseService } from "./services/database.js";
 import { setupTools, tools } from "./tools/index.js";
@@ -71,7 +72,9 @@ async function startServer() {
           prompts: promptCapabilities.prompts,
           resources: resourceCapabilities.resources,
           resourceTemplates: resourceTemplateCapabilities.resourceTemplates
-        }
+          // The SDK types each capability as a small flag object and no longer lists
+          // `resourceTemplates`, but the server still advertises these maps as before.
+        } as unknown as ServerCapabilities
       }
     );
     

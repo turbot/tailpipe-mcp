@@ -6,7 +6,7 @@ This guide describes the local test workflow for the Tailpipe MCP server, includ
 
 ### Prerequisites
 
-- Node.js ≥ 20 (matches the project’s `engines.node` requirement)
+- Node.js ≥ 22 (matches the project’s `engines.node` requirement)
 - DuckDB (bundled dependency) downloads extensions as needed
 - Tailpipe CLI available if you want to exercise live tooling scenarios
 
@@ -20,7 +20,7 @@ npm install
 
 ### Automated Test Suites
 
-The project uses Jest (with `ts-jest`) and TypeScript `isolatedModules`. All test commands run with `NODE_OPTIONS=--experimental-vm-modules` so ESM modules load correctly.
+The project uses Jest (with `ts-jest`) and TypeScript `isolatedModules`. The npm test scripts run Jest with `node --experimental-vm-modules` so ESM modules load correctly.
 
 | Task | Command | Notes |
 | --- | --- | --- |
@@ -77,11 +77,11 @@ In addition to automated suites, exercise the MCP protocol end-to-end:
 
 ### CI Pipeline
 
-The GitHub Actions workflow (`.github/workflows/test.yml`) mirrors the local sequence:
+The `test-pr` check (`.github/workflows/test-pr.yml`) runs on every PR into `develop`, on Node 22, as the release build does:
 
 1. `npm ci`
 2. `npm run build`
-3. `npm test` (with `NODE_OPTIONS=--experimental-vm-modules`)
+3. `npm test`
 
 Keeping local runs green ensures CI remains stable.
 
@@ -89,7 +89,7 @@ Keeping local runs green ensures CI remains stable.
 
 ### Troubleshooting
 
-- **ESM errors**: make sure Node 20+ is in use and commands include `node --experimental-vm-modules`.
+- **ESM errors**: make sure Node 22+ is in use and commands include `node --experimental-vm-modules`.
 - **DuckDB extension downloads**: ensure outbound network access when running integration tests the first time.
 - **Verbose logging**: set `TAILPIPE_MCP_LOG_LEVEL=debug` temporarily when diagnosing tool handlers, then revert to reduce noise.
 
