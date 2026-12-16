@@ -1,8 +1,8 @@
 import type { Tool } from "../types/tool.js";
 import { logger } from "../services/logger.js";
 import { executeCommand, formatCommandError } from "../utils/command.js";
-import { buildTailpipeCommand, getTailpipeEnv } from "../utils/tailpipe.js";
-import { validateAndFormat } from "../utils/format.js";
+import { buildTailpipeCommand, getTailpipeEnv, RESOURCE_NAME_PATTERN } from "../utils/tailpipe.js";
+import { formatCommand, validateAndFormat } from "../utils/format.js";
 
 export const tool: Tool = {
   name: "tailpipe_partition_show",
@@ -12,6 +12,7 @@ export const tool: Tool = {
     properties: {
       name: { 
         type: "string",
+        pattern: RESOURCE_NAME_PATTERN,
         description: "Name of the partition to show details for"
       }
     },
@@ -20,14 +21,14 @@ export const tool: Tool = {
   },
   handler: async (args: { name: string }) => {
     logger.debug('Executing partition_show tool');
-    const cmd = buildTailpipeCommand(`partition show "${args.name}"`, { output: 'json' });
+    const cmd = buildTailpipeCommand(['partition', 'show'], { output: 'json', name: args.name });
     
     try {
       const output = executeCommand(cmd, { env: getTailpipeEnv() });
-      return validateAndFormat(output, cmd, 'partition');
+      return validateAndFormat(output, formatCommand(cmd), 'partition');
     } catch (error) {
       logger.error('Failed to execute partition_show tool:', error instanceof Error ? error.message : String(error));
-      return formatCommandError(error, cmd);
+      return formatCommandError(error, formatCommand(cmd));
     }
   }
 }; 

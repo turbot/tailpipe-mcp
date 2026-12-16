@@ -1,12 +1,12 @@
 import { jest } from "@jest/globals";
 
-const execSyncMock = jest.fn();
+const execFileSyncMock = jest.fn();
 
 async function importCommandModule() {
   jest.resetModules();
 
   jest.unstable_mockModule("node:child_process", () => ({
-    execSync: execSyncMock
+    execFileSync: execFileSyncMock
   }));
 
   return import("../../../src/utils/command.js");
@@ -16,7 +16,7 @@ describe("executeCommand", () => {
   const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
 
   beforeEach(() => {
-    execSyncMock.mockReset();
+    execFileSyncMock.mockReset();
   });
 
   afterAll(() => {
@@ -29,13 +29,14 @@ describe("executeCommand", () => {
 
   it("executes a command with default options", async () => {
     const { executeCommand, MAX_BUFFER_SIZE } = await importCommandModule();
-    execSyncMock.mockReturnValue("result");
+    execFileSyncMock.mockReturnValue("result");
 
-    const output = executeCommand("echo test");
+    const output = executeCommand(["echo", "test"]);
 
     expect(output).toBe("result");
-    expect(execSyncMock).toHaveBeenCalledWith(
-      "echo test",
+    expect(execFileSyncMock).toHaveBeenCalledWith(
+      "echo",
+      ["test"],
       expect.objectContaining({
         encoding: "utf-8",
         env: expect.any(Object),
@@ -46,12 +47,13 @@ describe("executeCommand", () => {
 
   it("uses the configured max buffer when provided via options", async () => {
     const { executeCommand } = await importCommandModule();
-    execSyncMock.mockReturnValue("ok");
+    execFileSyncMock.mockReturnValue("ok");
 
-    executeCommand("echo ok", { maxBuffer: 10 });
+    executeCommand(["echo", "ok"], { maxBuffer: 10 });
 
-    expect(execSyncMock).toHaveBeenCalledWith(
-      "echo ok",
+    expect(execFileSyncMock).toHaveBeenCalledWith(
+      "echo",
+      ["ok"],
       expect.objectContaining({
         maxBuffer: 10
       })
@@ -65,7 +67,7 @@ describe("executeCommand", () => {
     expect(MAX_BUFFER_SIZE).toBe(200 * 1024 * 1024);
   });
 
-  it("throws a detailed error when execSync fails", async () => {
+  it("throws a detailed error when execFileSync fails", async () => {
     const thrown: any = new Error("failure");
     thrown.stdout = Buffer.from("std out");
     thrown.stderr = Buffer.from("std err");
@@ -73,11 +75,11 @@ describe("executeCommand", () => {
     thrown.signal = "SIGTERM";
 
     const { executeCommand } = await importCommandModule();
-    execSyncMock.mockImplementation(() => {
+    execFileSyncMock.mockImplementation(() => {
       throw thrown;
     });
 
-    expect(() => executeCommand("bad command")).toThrowErrorMatchingInlineSnapshot(`
+    expect(() => executeCommand(["bad", "command"])).toThrowErrorMatchingInlineSnapshot(`
 "Error: std err
 Exit code: 1
 Signal: SIGTERM
@@ -90,7 +92,7 @@ describe("formatCommandError", () => {
   const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
 
   beforeEach(() => {
-    execSyncMock.mockReset();
+    execFileSyncMock.mockReset();
   });
 
   afterAll(() => {

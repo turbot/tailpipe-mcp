@@ -2,7 +2,7 @@ import type { Tool } from "../types/tool.js";
 import { DatabaseService, type DatabaseSourceType } from "../services/database.js";
 import { logger } from "../services/logger.js";
 import { formatCommandError } from "../utils/command.js";
-import { validateAndFormat } from "../utils/format.js";
+import { formatCommand, validateAndFormat } from "../utils/format.js";
 import { buildTailpipeCommand } from "../utils/tailpipe.js";
 
 export const tool: Tool = {
@@ -46,7 +46,7 @@ export const tool: Tool = {
           status: "connected"
         },
         debug: {
-          command: buildTailpipeCommand(`connect ${args.init_script_path || ''}`)
+          command: formatCommand(buildTailpipeCommand(args.init_script_path ? ['connect', args.init_script_path] : ['connect']))
         }
       };
       

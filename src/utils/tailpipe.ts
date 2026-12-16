@@ -1,21 +1,30 @@
 /**
- * Constructs a Tailpipe CLI command with consistent flags and options
- * @param command The base command (e.g., 'source list', 'source show foo')
- * @param options Additional options to include
- * @returns The complete command string
+ * Pattern for the name of a Tailpipe table, partition, source or plugin, e.g. aws_cloudtrail_log,
+ * aws_cloudtrail_log.prod or hub.tailpipe.io/plugins/turbot/aws@latest.
+ * It allows no whitespace and no leading "-", so a name can never become a CLI flag.
  */
-export function buildTailpipeCommand(command: string, options: { output?: string } = {}): string {
-  const parts = ['tailpipe'];
+export const RESOURCE_NAME_PATTERN = "^[A-Za-z0-9_][A-Za-z0-9_.@/-]*$";
 
-  // Add the command
-  parts.push(command);
+/**
+ * Constructs the argument list for a Tailpipe CLI call. executeCommand runs it without a shell.
+ * @param command The subcommand words (e.g. ['source', 'list'], ['table', 'show'])
+ * @param options Output format, and the name of the resource to act on
+ * @returns The program name followed by its arguments
+ */
+export function buildTailpipeCommand(command: string[], options: { output?: string; name?: string } = {}): string[] {
+  const argv = ['tailpipe', ...command];
 
   // Add output format if specified
   if (options.output) {
-    parts.push(`--output ${options.output}`);
+    argv.push('--output', options.output);
   }
 
-  return parts.join(' ');
+  // "--" ends flag parsing, so the CLI always reads the name as a name
+  if (options.name) {
+    argv.push('--', options.name);
+  }
+
+  return argv;
 }
 
 /**

@@ -33,6 +33,7 @@ describe("Tailpipe list tools", () => {
   const listToolConfigs = [
     {
       module: "../../../src/tools/tailpipe_partition_list.js",
+      expectedArgv: ["tailpipe", "partition", "list", "--output", "json"],
       expectedCommand: "tailpipe partition list --output json",
       key: "partitions",
       raw: [
@@ -63,6 +64,7 @@ describe("Tailpipe list tools", () => {
     },
     {
       module: "../../../src/tools/tailpipe_table_list.js",
+      expectedArgv: ["tailpipe", "table", "list", "--output", "json"],
       expectedCommand: "tailpipe table list --output json",
       key: "tables",
       raw: [
@@ -82,6 +84,7 @@ describe("Tailpipe list tools", () => {
     },
     {
       module: "../../../src/tools/tailpipe_plugin_list.js",
+      expectedArgv: ["tailpipe", "plugin", "list", "--output", "json"],
       expectedCommand: "tailpipe plugin list --output json",
       key: "plugins",
       raw: [
@@ -111,6 +114,7 @@ describe("Tailpipe list tools", () => {
     },
     {
       module: "../../../src/tools/tailpipe_source_list.js",
+      expectedArgv: ["tailpipe", "source", "list", "--output", "json"],
       expectedCommand: "tailpipe source list --output json",
       key: "sources",
       raw: [
@@ -138,13 +142,13 @@ describe("Tailpipe list tools", () => {
 
   it.each(listToolConfigs)(
     "$expectedCommand returns formatted output",
-    async ({ module, expectedCommand, key, raw, expected }) => {
+    async ({ module, expectedArgv, expectedCommand, key, raw, expected }) => {
       const { tool } = await loadTool(module);
       executeCommandMock.mockReturnValue(JSON.stringify(raw));
 
       const result = await tool.handler();
 
-      expect(executeCommandMock).toHaveBeenCalledWith(expectedCommand, {
+      expect(executeCommandMock).toHaveBeenCalledWith(expectedArgv, {
         env: expect.any(Object)
       });
 
@@ -181,39 +185,43 @@ describe("Tailpipe show tools", () => {
     {
       module: "../../../src/tools/tailpipe_partition_show.js",
       args: { name: "partition_a" },
-      expectedCommand: 'tailpipe partition show "partition_a" --output json',
+      expectedArgv: ["tailpipe", "partition", "show", "--output", "json", "--", "partition_a"],
+      expectedCommand: "tailpipe partition show --output json -- partition_a",
       key: "partition"
     },
     {
       module: "../../../src/tools/tailpipe_plugin_show.js",
       args: { name: "plugin_a" },
-      expectedCommand: "tailpipe plugin show plugin_a --output json",
+      expectedArgv: ["tailpipe", "plugin", "show", "--output", "json", "--", "plugin_a"],
+      expectedCommand: "tailpipe plugin show --output json -- plugin_a",
       key: "plugin"
     },
     {
       module: "../../../src/tools/tailpipe_source_show.js",
       args: { name: "source_a" },
-      expectedCommand: "tailpipe source show source_a --output json",
+      expectedArgv: ["tailpipe", "source", "show", "--output", "json", "--", "source_a"],
+      expectedCommand: "tailpipe source show --output json -- source_a",
       key: "source"
     },
     {
       module: "../../../src/tools/tailpipe_table_show.js",
       args: { name: "table_a" },
-      expectedCommand: "tailpipe table show table_a --output json",
+      expectedArgv: ["tailpipe", "table", "show", "--output", "json", "--", "table_a"],
+      expectedCommand: "tailpipe table show --output json -- table_a",
       key: "table"
     }
   ] as const;
 
   it.each(showToolConfigs)(
     "$expectedCommand wraps CLI output",
-    async ({ module, args, expectedCommand, key }) => {
+    async ({ module, args, expectedArgv, expectedCommand, key }) => {
       const { tool } = await loadTool(module);
       const details = { name: args.name, status: "ok" };
       executeCommandMock.mockReturnValue(JSON.stringify(details));
 
       const result = await tool.handler(args as any);
 
-      expect(executeCommandMock).toHaveBeenCalledWith(expectedCommand, {
+      expect(executeCommandMock).toHaveBeenCalledWith(expectedArgv, {
         env: expect.any(Object)
       });
 
@@ -243,7 +251,7 @@ describe("Tailpipe show tools", () => {
 
     expect(formatCommandErrorMock).toHaveBeenCalledWith(
       failure,
-      "tailpipe plugin show plugin_a --output json"
+      "tailpipe plugin show --output json -- plugin_a"
     );
     expect(result).toEqual({ isError: true, content: [] });
   });
