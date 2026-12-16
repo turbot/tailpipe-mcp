@@ -1,3 +1,9 @@
+## [0.3.1] - 2026-12-16
+
+### Security
+
+- Each tool runs the Tailpipe CLI with an argument list instead of a shell command line, and the show tools refuse a name that is not a valid resource name. (#29)
+
 ## [0.3.0] - 2026-12-16
 
 ### Before you upgrade
