@@ -4,6 +4,7 @@ import { logger } from "./logger.js";
 import { DuckDBInstance, DuckDBConnection } from '@duckdb/node-api';
 import { executeCommand } from "../utils/command.js";
 import nodeSqlParser from "node-sql-parser";
+import { tailpipeValueConverter } from "../utils/duckdb-values.js";
 import { buildTailpipeCommand, getTailpipeEnv } from "../utils/tailpipe.js";
 
 export type DatabaseSourceType = 'cli-arg' | 'tailpipe';
@@ -227,12 +228,12 @@ export class DatabaseService {
   }
 
   private async runQuery(sql: string, params: any[]): Promise<any[]> {
-    // Read every row, converting each value to plain JavaScript (bigint, Date, number, string, array, object)
+    // Read every row, converting each value to plain JavaScript as the previous driver returned it
     const reader = params.length > 0 ?
       await this.connection!.runAndReadAll(sql, params) :
       await this.connection!.runAndReadAll(sql);
 
-    return reader.getRowObjectsJS();
+    return reader.convertRowObjects(tailpipeValueConverter);
   }
 
   async close(): Promise<void> {

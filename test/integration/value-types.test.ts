@@ -1,0 +1,74 @@
+import { DatabaseService } from "../../src/services/database.js";
+import { tool as tailpipeQuery } from "../../src/tools/tailpipe_query.js";
+import { createTempInitScript } from "../helpers/init-script.js";
+
+const handler = tailpipeQuery.handler as (db: any, args: { sql: string }) => Promise<any>;
+
+// What a person sees from tailpipe_query for the column types Tailpipe tables use, written as JSON.
+describe("tailpipe_query result values", () => {
+  let service: DatabaseService;
+  let cleanup: () => void;
+
+  beforeAll(async () => {
+    process.env.TAILPIPE_MCP_LOG_LEVEL = "error";
+    const script = createTempInitScript("CREATE TABLE seed (id INTEGER); INSERT INTO seed VALUES (1);");
+    cleanup = script.cleanup;
+    service = await DatabaseService.create(script.path);
+  });
+
+  afterAll(async () => {
+    await service.close();
+    cleanup();
+    delete process.env.TAILPIPE_MCP_LOG_LEVEL;
+  });
+
+  async function query(sql: string): Promise<any> {
+    const result = await handler(service, { sql });
+    expect(result.isError).toBe(false);
+    return JSON.parse(result.content[0].text);
+  }
+
+  it("returns numbers, text, booleans, nulls, decimals and timestamps", async () => {
+    const rows = await query(`SELECT 1::INTEGER AS i, 2::BIGINT AS b, 1.50::DECIMAL(10,2) AS d, 'x' AS s,
+      true AS t, NULL AS n, TIMESTAMP '2025-01-02 03:04:05' AS ts, DATE '2025-01-02' AS dt`);
+
+    expect(rows).toEqual([{
+      i: 1, b: 2, d: 1.5, s: "x", t: true, n: null,
+      ts: "2025-01-02T03:04:05.000Z", dt: "2025-01-02T00:00:00.000Z"
+    }]);
+  });
+
+  it("returns lists, structs and a bigint inside them as JSON", async () => {
+    const rows = await query(`SELECT [1, 2]::BIGINT[] AS l, {'a': 1::BIGINT, 'b': ['x']} AS s,
+      9007199254740993::BIGINT AS big, [9007199254740993::BIGINT] AS big_list`);
+
+    expect(rows).toEqual([{
+      l: [1, 2], s: { a: 1, b: ["x"] }, big: "9007199254740993", big_list: ["9007199254740993"]
+    }]);
+  });
+
+  it("returns a TIME, a TIMETZ and a MAP as text", async () => {
+    const rows = await query(`SELECT TIME '03:04:05' AS t, TIMETZ '03:04:05+02' AS tz, MAP {'env': 5} AS m`);
+
+    expect(rows).toEqual([{ t: "03:04:05", tz: "03:04:05+02", m: "{'env': 5}" }]);
+  });
+
+  it("returns an INTERVAL as months, days and micros", async () => {
+    const rows = await query(`SELECT INTERVAL 3 DAY + INTERVAL 2 HOUR AS iv`);
+
+    expect(rows).toEqual([{ iv: { months: 0, days: 3, micros: 7200000000 } }]);
+  });
+
+  it("returns null for a timestamp or date JavaScript cannot hold, instead of failing the query", async () => {
+    const rows = await query(`SELECT 'infinity'::TIMESTAMP AS ts, 'infinity'::DATE AS dt, 1 AS ok`);
+
+    expect(rows).toEqual([{ ts: null, dt: null, ok: 1 }]);
+  });
+
+  it("still reports an error for a query that fails", async () => {
+    const result = await handler(service, { sql: "SELECT nope FROM seed" });
+
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0].text).error).toMatch(/nope/);
+  });
+});
