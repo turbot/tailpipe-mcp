@@ -1,3 +1,15 @@
+## [0.3.0] - 2026-12-16
+
+### Before you upgrade
+
+- The package now states that it needs Node.js 22 or later, the oldest Node.js line still maintained. (#23)
+  - Update needs: Use Node.js 22 or later before you update.
+
+### Improvements
+
+- The MCP SDK is updated to 1.32, and other dependencies with known security advisories are on patched versions. (#15)
+- The npm package now links to its GitHub repository. (#18)
+
 ## v0.2.0 [2025-11-10]
 
 _Major Changes_
