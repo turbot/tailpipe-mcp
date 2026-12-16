@@ -14,7 +14,7 @@ Works with your local [Tailpipe](https://tailpipe.io/downloads) init SQL scripts
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) v16 or higher (includes `npx`)
+- [Node.js](https://nodejs.org/) v20 or higher (includes `npx`)
 - [Tailpipe](https://tailpipe.io/downloads) installed and configured
 
 ### Configuration
