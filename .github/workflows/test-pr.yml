@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   # The release build uses Node 22, so this does too. `npm test` is the test the release candidate runs:
-  # the jest suite, with the Tailpipe CLI and DuckDB mocked, so it needs no Tailpipe install.
+  # the jest suite. It mocks the Tailpipe CLI and its integration tests use an in-memory DuckDB, so it needs no Tailpipe install.
   build:
     name: build and test
     runs-on: ubuntu-latest
