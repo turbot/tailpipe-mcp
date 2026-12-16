@@ -2,7 +2,7 @@ import type { Tool } from "../types/tool.js";
 import { logger } from "../services/logger.js";
 import { executeCommand, formatCommandError } from "../utils/command.js";
 import { buildTailpipeCommand, getTailpipeEnv } from "../utils/tailpipe.js";
-import { formatListResult } from "../utils/format.js";
+import { formatCommand, formatListResult } from "../utils/format.js";
 
 interface Partition {
   name: string;
@@ -41,15 +41,15 @@ export const tool: Tool = {
   },
   handler: async () => {
     logger.debug('Executing partition_list tool');
-    const cmd = buildTailpipeCommand('partition list', { output: 'json' });
+    const cmd = buildTailpipeCommand(['partition', 'list'], { output: 'json' });
     
     try {
       const output = executeCommand(cmd, { env: getTailpipeEnv() });
       const partitions = parsePartitions(output);
-      return formatListResult(partitions, 'partitions', cmd);
+      return formatListResult(partitions, 'partitions', formatCommand(cmd));
     } catch (error) {
       logger.error('Failed to execute partition_list tool:', error instanceof Error ? error.message : String(error));
-      return formatCommandError(error, cmd);
+      return formatCommandError(error, formatCommand(cmd));
     }
   }
 }; 

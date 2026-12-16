@@ -2,7 +2,7 @@ import type { Tool } from "../types/tool.js";
 import { logger } from "../services/logger.js";
 import { executeCommand, formatCommandError } from "../utils/command.js";
 import { buildTailpipeCommand, getTailpipeEnv } from "../utils/tailpipe.js";
-import { formatListResult } from "../utils/format.js";
+import { formatCommand, formatListResult } from "../utils/format.js";
 
 interface Source {
   name: string;
@@ -43,15 +43,15 @@ export const tool: Tool = {
   },
   handler: async () => {
     logger.debug('Executing source_list tool');
-    const cmd = buildTailpipeCommand('source list', { output: 'json' });
+    const cmd = buildTailpipeCommand(['source', 'list'], { output: 'json' });
     
     try {
       const output = executeCommand(cmd, { env: getTailpipeEnv() });
       const sources = parseSources(output);
-      return formatListResult(sources, 'sources', cmd);
+      return formatListResult(sources, 'sources', formatCommand(cmd));
     } catch (error) {
       logger.error('Failed to execute source_list tool:', error instanceof Error ? error.message : String(error));
-      return formatCommandError(error, cmd);
+      return formatCommandError(error, formatCommand(cmd));
     }
   }
 }; 

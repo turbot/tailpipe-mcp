@@ -1,4 +1,5 @@
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
+import { formatCommand } from "./format.js";
 
 export interface CommandOptions {
   env?: NodeJS.ProcessEnv;
@@ -21,7 +22,13 @@ export const MAX_BUFFER_SIZE = process.env.TAILPIPE_MCP_MEMORY_MAX_MB
   ? parseInt(process.env.TAILPIPE_MCP_MEMORY_MAX_MB, 10) * 1024 * 1024 // Convert MB to bytes
   : DEFAULT_BUFFER_SIZE_MB * 1024 * 1024;
 
-export function executeCommand(cmd: string, options: CommandOptions = {}) {
+/**
+ * Runs a program with its arguments and returns its stdout.
+ * It does not use a shell, so each argument reaches the program exactly as given.
+ * @param argv The program name followed by its arguments
+ */
+export function executeCommand(argv: string[], options: CommandOptions = {}) {
+  const cmd = formatCommand(argv);
   try {
     const execOptions = {
       encoding: 'utf-8' as const,
@@ -29,10 +36,11 @@ export function executeCommand(cmd: string, options: CommandOptions = {}) {
       maxBuffer: options.maxBuffer || MAX_BUFFER_SIZE
     };
 
-    const output = execSync(cmd, execOptions);
+    const [file, ...args] = argv;
+    const output = execFileSync(file, args, execOptions);
     return output;
   } catch (error) {
-    // If it's an error from execSync, it will have stdout and stderr properties
+    // If it's an error from execFileSync, it will have stdout and stderr properties
     if (error && typeof error === 'object') {
       const execError = error as { stderr?: Buffer; stdout?: Buffer; code?: number | string; signal?: string };
       const stderr = execError.stderr?.toString().trim() || '';
