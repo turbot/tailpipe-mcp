@@ -2,6 +2,7 @@ import { DatabaseService } from "../services/database.js";
 import { logger } from '../services/logger.js';
 import { getServerStartTime } from '../index.js';
 import { executeCommand } from '../utils/command.js';
+import { buildTailpipeCommand } from '../utils/tailpipe.js';
 import type { Resource } from "../types/resource.js";
 import { stringifyResponse } from '../utils/format.js';
 
@@ -19,7 +20,7 @@ export const resource: Resource = {
     // Get Tailpipe CLI version (when available)
     let tailpipeVersion = 'Not installed';
     try {
-      const output = executeCommand('tailpipe --version');
+      const output = executeCommand(buildTailpipeCommand(['--version']));
       const versionMatch = output.trim().match(/v?(\d+\.\d+(\.\d+)?)/i);
       if (versionMatch && versionMatch[1]) {
         tailpipeVersion = versionMatch[1];

@@ -1,4 +1,4 @@
-import { formatListResult, stringifyResponse, validateAndFormat } from "../../../src/utils/format.js";
+import { formatCommand, formatListResult, stringifyResponse, validateAndFormat } from "../../../src/utils/format.js";
 
 describe("stringifyResponse", () => {
   it("returns compact JSON strings", () => {
@@ -43,3 +43,13 @@ describe("formatListResult", () => {
   });
 });
 
+describe("formatCommand", () => {
+  it("shows plain arguments as they are", () => {
+    expect(formatCommand(["tailpipe", "plugin", "show", "--output", "json", "--", "hub.tailpipe.io/plugins/turbot/aws@latest"]))
+      .toBe("tailpipe plugin show --output json -- hub.tailpipe.io/plugins/turbot/aws@latest");
+  });
+
+  it("quotes arguments that contain other characters", () => {
+    expect(formatCommand(["tailpipe", "connect", "/my scripts/init.sql", ""])).toBe('tailpipe connect "/my scripts/init.sql" ""');
+  });
+});

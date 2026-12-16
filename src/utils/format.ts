@@ -15,6 +15,14 @@ export function stringifyResponse(data: unknown): string {
   return JSON.stringify(data);
 }
 
+/**
+ * Formats an argument list for debug output and error messages.
+ * An argument with characters other than letters, digits and _ . / : = @ % + , - is shown in double quotes.
+ */
+export function formatCommand(argv: string[]): string {
+  return argv.map(arg => /^[\w./:=@%+,-]+$/.test(arg) ? arg : JSON.stringify(arg)).join(' ');
+}
+
 export function validateAndFormat(output: string, cmd: string, resourceType: string) {
   // Just validate it's valid JSON
   const details = JSON.parse(output);

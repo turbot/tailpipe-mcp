@@ -1,4 +1,3 @@
-import { execSync } from "child_process";
 import { resolve } from "path";
 import { existsSync, readFileSync } from "fs";
 import { logger } from "./logger.js";
@@ -129,9 +128,8 @@ export class DatabaseService {
       
       // Debug Tailpipe CLI environment if needed
       logger.debug('PATH environment variable:', process.env.PATH);
-      logger.debug('Which tailpipe:', executeCommand('which tailpipe || echo "not found"', { env: getTailpipeEnv() }));
       
-      const cmd = buildTailpipeCommand('connect', { output: 'json' });
+      const cmd = buildTailpipeCommand(['connect'], { output: 'json' });
       const output = executeCommand(cmd, { env: getTailpipeEnv() });
       
       const result = JSON.parse(output);
