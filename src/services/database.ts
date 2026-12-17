@@ -228,10 +228,10 @@ export class DatabaseService {
   }
 
   private async runQuery(sql: string, params: any[]): Promise<any[]> {
-    // Read every row, converting each value to plain JavaScript as the previous driver returned it
-    const reader = params.length > 0 ?
-      await this.connection!.runAndReadAll(sql, params) :
-      await this.connection!.runAndReadAll(sql);
+    // Read every row, converting each value to plain JavaScript as the previous driver returned it.
+    // The values (even none) make the driver run every statement and return the result of the last, as the
+    // previous driver did; without them it returns the first statement's result.
+    const reader = await this.connection!.runAndReadAll(sql, params);
 
     return readRowObjects(reader, this.connection!);
   }

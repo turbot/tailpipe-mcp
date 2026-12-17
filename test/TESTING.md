@@ -44,7 +44,7 @@ The project uses Jest (with `ts-jest`) and TypeScript `isolatedModules`. The npm
 - `with-comments.sql` – line and block comments with semicolons
 - `complex.sql` – DuckDB extension operations and transactional statements
 
-`test/integration/ducklake-init.test.ts` builds a DuckLake-style init script in a temp folder and runs `tailpipe_query` through it. It skips itself, with a warning, when the DuckLake extension cannot be downloaded.
+`test/integration/ducklake-init.test.ts` builds a DuckLake-style init script in a temp folder and runs `tailpipe_query` through it. It also opens the DuckLake catalog in `test/fixtures/ducklake-1.4/`, which DuckDB 1.4 wrote in the catalog version the Tailpipe CLI writes (0.3), attached `READ_ONLY` as `tailpipe connect` does. That test is what holds `@duckdb/node-api` on DuckDB 1.4: a newer DuckDB needs a newer catalog version and cannot open it, so the server would not start. Move the driver, and make a new fixture (see `make-fixture.sql` there), only once the Tailpipe CLI writes the newer version. The tests skip themselves, with a warning, when the DuckLake extension cannot be downloaded.
 
 Integration tests load these files to confirm the parser + execution pipeline handles real-world Tailpipe init scripts.
 
@@ -79,7 +79,7 @@ In addition to automated suites, exercise the MCP protocol end-to-end:
 
 ### CI Pipeline
 
-The `test-pr` check (`.github/workflows/test-pr.yml`) runs on every PR into `develop`, on Node 22, as the release build does:
+The `test-pr` check (`.github/workflows/test-pr.yml`) runs on every PR into `develop`, on Node 22 (the release build's) and Node 26:
 
 1. `npm ci`
 2. `npm run build`

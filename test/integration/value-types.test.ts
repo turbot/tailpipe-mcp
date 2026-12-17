@@ -86,6 +86,38 @@ describe("tailpipe_query result values", () => {
     ]);
   });
 
+  it("returns a BIT as its bit string, not as bytes", async () => {
+    const rows = await query(`SELECT '101'::BIT AS b, ['0110'::BIT, NULL] AS l`);
+
+    expect(rows).toEqual([{ b: "101", l: ["0110", null] }]);
+  });
+
+  it("returns a UNION as the text of the value it holds, in a column, a list or a struct", async () => {
+    const rows = await query(`SELECT union_value(num := 2) AS u, union_value(str := 'a,b') AS us,
+      [union_value(num := 3), NULL::UNION(num INTEGER, str VARCHAR)] AS l, {'u': union_value(num := 4)} AS st`);
+
+    expect(rows).toEqual([{ u: "2", us: "a,b", l: ["3", null], st: { u: "4" } }]);
+  });
+
+  it("returns a fixed-size ARRAY as DuckDB's text, in a column, a list or a struct", async () => {
+    const rows = await query(`SELECT [1, 2]::INTEGER[2] AS a, ['x', NULL]::VARCHAR[2] AS astr,
+      [[3, 4]::INTEGER[2]] AS l, {'a': [5, 6]::INTEGER[2]} AS st`);
+
+    expect(rows).toEqual([{ a: "[1, 2]", astr: "[x, NULL]", l: ["[3, 4]"], st: { a: "[5, 6]" } }]);
+  });
+
+  it("returns the result of the last statement of several, as DuckDB's earlier driver did", async () => {
+    const rows = await query("SELECT 1 AS a; SELECT 2 AS b");
+
+    expect(rows).toEqual([{ b: 2 }]);
+  });
+
+  it("runs the earlier statements of several before the last one", async () => {
+    const rows = await query("CREATE TEMP TABLE steps (n INTEGER); INSERT INTO steps VALUES (7); SELECT n FROM steps");
+
+    expect(rows).toEqual([{ n: 7 }]);
+  });
+
   it("returns an INTERVAL as months, days and micros", async () => {
     const rows = await query(`SELECT INTERVAL 3 DAY + INTERVAL 2 HOUR AS iv`);
 
