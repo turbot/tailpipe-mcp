@@ -54,6 +54,8 @@ export function parseSqlStatements(script: string): string[] {
 export class DatabaseService {
   private db: DuckDBInstance | null = null;
   private connection: DuckDBConnection | null = null;
+  // A second connection for DuckDB to write MAP, UNION and ARRAY values as text, in UTC (see readRowObjects)
+  private textConnection: DuckDBConnection | null = null;
   private config: DatabaseConfig;
   private isConnecting: boolean = false;
 
@@ -212,6 +214,9 @@ export class DatabaseService {
       for (const statement of statements) {
         await this.connection.run(statement);
       }
+
+      this.textConnection = await this.db.connect();
+      await this.textConnection.run("SET TimeZone = 'UTC'");
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       logger.error(`Failed to initialize DuckDB with init script: ${message}`);
@@ -233,12 +238,21 @@ export class DatabaseService {
     // previous driver did; without them it returns the first statement's result.
     const reader = await this.connection!.runAndReadAll(sql, params);
 
-    return readRowObjects(reader, this.connection!);
+    return readRowObjects(reader, this.textConnection!);
   }
 
   async close(): Promise<void> {
     const errors: Error[] = [];
     
+    try {
+      if (this.textConnection) {
+        this.textConnection.closeSync();
+        this.textConnection = null;
+      }
+    } catch (error) {
+      errors.push(error instanceof Error ? error : new Error(String(error)));
+    }
+
     try {
       if (this.connection) {
         logger.debug('Closing database connection');

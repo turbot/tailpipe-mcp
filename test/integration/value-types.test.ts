@@ -117,6 +117,22 @@ describe("tailpipe_query result values", () => {
     await query("SET TimeZone = 'UTC'");
   });
 
+  it("keeps the session's time zone when queries that write a TIMESTAMPTZ in a MAP overlap", async () => {
+    await query("SET TimeZone = 'Asia/Tokyo'");
+    const sql = "SELECT MAP {'t': TIMESTAMPTZ '2024-01-02 03:04:05+00'} AS m";
+
+    for (let round = 0; round < 20; round++) {
+      const first = query(sql);
+      await new Promise(resolve => setImmediate(resolve));
+      const results = await Promise.all([first, query(sql), query(sql)]);
+      expect(results).toEqual(Array(3).fill([{ m: "{t='2024-01-02 03:04:05+00'}" }]));
+    }
+
+    expect(await query("SELECT current_setting('TimeZone') AS zone")).toEqual([{ zone: "Asia/Tokyo" }]);
+
+    await query("SET TimeZone = 'UTC'");
+  });
+
   it("returns the result of the last statement of several, as DuckDB's earlier driver did", async () => {
     const rows = await query("SELECT 1 AS a; SELECT 2 AS b");
 

@@ -89,8 +89,12 @@ function createValueConverter(pending: PendingText[]): DuckDBValueConverter<JS> 
  * Has DuckDB write each pending value as text, as the previous driver did with DuckDB's ToString:
  * "{k=v, 'a,b'=NULL}" for a MAP, "[1, 2]" for a fixed-size ARRAY, "2" for a UNION holding 2, with DuckDB's quoting
  * and NULL. One query per type casts every value of that type together.
+ *
+ * The cast runs on `textConnection`, a connection whose TimeZone is UTC: DuckDB writes a TIMESTAMPTZ in the session's
+ * zone, and the previous driver wrote UTC whatever the machine's zone. A connection of its own means the cast never
+ * changes the zone of the connection the user's queries run on, however queries overlap.
  */
-async function writePendingAsText(pending: PendingText[], connection: DuckDBConnection): Promise<void> {
+async function writePendingAsText(pending: PendingText[], textConnection: DuckDBConnection): Promise<void> {
   const byType = new Map<string, PendingText[]>();
   for (const item of pending) {
     const key = item.type.toString();
@@ -102,34 +106,19 @@ async function writePendingAsText(pending: PendingText[], connection: DuckDBConn
     }
   }
 
-  // DuckDB writes a TIMESTAMPTZ in the session's time zone. The previous driver wrote it in UTC whatever the machine's
-  // zone, so the cast runs in UTC and the session's own zone is put back after.
-  const needsUtc = [...byType.keys()].some(key => /WITH TIME ZONE/i.test(key));
-  let sessionZone: string | undefined;
-  if (needsUtc) {
-    sessionZone = String((await connection.runAndReadAll("SELECT current_setting('TimeZone')")).getRows()[0][0]);
-    await connection.run("SET TimeZone = 'UTC'");
-  }
-
-  try {
-    for (const group of byType.values()) {
-      const reader = await connection.runAndReadAll(
-        'SELECT CAST(? AS VARCHAR[])',
-        [listValue(group.map(item => item.value))],
-        [LIST(group[0].type)]
-      );
-      const texts = (reader.getRows()[0][0] as { items: (string | null)[] }).items;
-      if (texts.length !== group.length) {
-        throw new Error(`DuckDB wrote ${texts.length} values of type ${group[0].type.toString()} as text, expected ${group.length}`);
-      }
-      group.forEach((item, index) => {
-        item.text = texts[index];
-      });
+  for (const group of byType.values()) {
+    const reader = await textConnection.runAndReadAll(
+      'SELECT CAST(? AS VARCHAR[])',
+      [listValue(group.map(item => item.value))],
+      [LIST(group[0].type)]
+    );
+    const texts = (reader.getRows()[0][0] as { items: (string | null)[] }).items;
+    if (texts.length !== group.length) {
+      throw new Error(`DuckDB wrote ${texts.length} values of type ${group[0].type.toString()} as text, expected ${group.length}`);
     }
-  } finally {
-    if (sessionZone !== undefined) {
-      await connection.run(`SET TimeZone = '${sessionZone.replace(/'/g, "''")}'`);
-    }
+    group.forEach((item, index) => {
+      item.text = texts[index];
+    });
   }
 }
 
@@ -161,12 +150,12 @@ function replacePendingText(value: unknown): unknown {
 }
 
 /** Reads every row of a result as the plain JavaScript objects `tailpipe_query` has always returned. */
-export async function readRowObjects(reader: DuckDBResultReader, connection: DuckDBConnection): Promise<Record<string, JS | null>[]> {
+export async function readRowObjects(reader: DuckDBResultReader, textConnection: DuckDBConnection): Promise<Record<string, JS | null>[]> {
   const pending: PendingText[] = [];
   const rows = reader.convertRowObjects(createValueConverter(pending));
 
   if (pending.length > 0) {
-    await writePendingAsText(pending, connection);
+    await writePendingAsText(pending, textConnection);
     for (const row of rows) {
       replacePendingText(row);
     }
