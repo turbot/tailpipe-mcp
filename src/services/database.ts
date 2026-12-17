@@ -269,18 +269,20 @@ export class DatabaseService {
   async close(): Promise<void> {
     const errors: Error[] = [];
 
-    // A running query is interrupted and given a moment to end before its connection is closed
-    if (this.runningQueries.size > 0) {
+    // Running queries are interrupted, again for each one that starts behind another, and given up to five seconds
+    // to end before their connections are closed
+    const deadline = Date.now() + 5000;
+    while (this.runningQueries.size > 0 && Date.now() < deadline) {
       this.connection?.interrupt();
       this.textConnection?.interrupt();
       let timer: NodeJS.Timeout | undefined;
       await Promise.race([
         Promise.all([...this.runningQueries]),
-        new Promise<void>(resolve => { timer = setTimeout(resolve, 5000); })
+        new Promise<void>(resolve => { timer = setTimeout(resolve, 50); })
       ]);
       clearTimeout(timer);
     }
-    
+
     try {
       if (this.textConnection) {
         this.textConnection.closeSync();

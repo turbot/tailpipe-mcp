@@ -61,4 +61,19 @@ describe("DatabaseService integration", () => {
 
     await service.close();
   }, 30000);
+
+  it("interrupts every query in flight when the connection is closed, so the process can exit", async () => {
+    const scriptPath = join(fixturesDir, "simple.sql");
+    const service = await DatabaseService.create(scriptPath);
+
+    const slowSql = "SELECT 1 AS a; SELECT count(*) AS n FROM range(40000) a(i), range(40000) b(j) WHERE (i * j) % 7 = 3";
+    const outcomes = [service.executeQuery(slowSql), service.executeQuery(slowSql), service.executeQuery(slowSql)]
+      .map(query => query.then(() => "finished", () => "interrupted"));
+    await new Promise(resolve => setTimeout(resolve, 200));
+    const started = Date.now();
+    await service.close();
+
+    expect(await Promise.all(outcomes)).toEqual(["interrupted", "interrupted", "interrupted"]);
+    expect(Date.now() - started).toBeLessThan(3000);
+  }, 30000);
 });
