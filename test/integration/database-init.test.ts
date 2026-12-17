@@ -41,5 +41,24 @@ describe("DatabaseService integration", () => {
 
     await service.close();
   });
-});
 
+  it("interrupts a running query when the connection is closed, and answers later queries", async () => {
+    const scriptPath = join(fixturesDir, "simple.sql");
+    const service = await DatabaseService.create(scriptPath);
+
+    // A query of several statements that runs for seconds, then a reconnect (as tailpipe_connect does) while it runs
+    const slow = service.executeQuery(
+      "SELECT 1 AS a; SELECT count(*) AS n FROM range(40000) a(i), range(40000) b(j) WHERE (i * j) % 7 = 3"
+    );
+    const outcome = slow.then(() => "finished", () => "interrupted");
+    await new Promise(resolve => setTimeout(resolve, 200));
+    const started = Date.now();
+    await service.setDatabaseConfig({ initScriptPath: scriptPath });
+
+    expect(await outcome).toBe("interrupted");
+    expect(Date.now() - started).toBeLessThan(4000);
+    await expect(service.executeQuery("SELECT 1 AS a; SELECT 2 AS b")).resolves.toEqual([{ b: 2 }]);
+
+    await service.close();
+  }, 30000);
+});

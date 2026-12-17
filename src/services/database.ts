@@ -60,6 +60,8 @@ export class DatabaseService {
   private isConnecting: boolean = false;
   // Queries that use prepared statements run one at a time: the driver fails two of them overlapping on one connection
   private preparedQueue: Promise<unknown> = Promise.resolve();
+  // Queries running now, so close() can interrupt them and wait: closing a connection under a running query leaves the process unable to exit
+  private runningQueries = new Set<Promise<void>>();
 
   private constructor(config: DatabaseConfig) {
     this.config = config;
@@ -202,6 +204,7 @@ export class DatabaseService {
   private async connect(): Promise<void> {
     // Clean up any existing connections
     await this.close();
+    this.preparedQueue = Promise.resolve();
       
     try {
       logger.debug(`Initializing DuckDB with init script: ${this.config.initScriptPath}`);
@@ -234,7 +237,15 @@ export class DatabaseService {
     return this.runQuery(sql, params);
   }
 
-  private async runQuery(sql: string, params: any[]): Promise<any[]> {
+  private runQuery(sql: string, params: any[]): Promise<any[]> {
+    const query = this.runQueryOnConnection(sql, params);
+    const settled = query.then(() => undefined, () => undefined);
+    this.runningQueries.add(settled);
+    void settled.then(() => this.runningQueries.delete(settled));
+    return query;
+  }
+
+  private async runQueryOnConnection(sql: string, params: any[]): Promise<any[]> {
     const connection = this.connection!;
 
     // Given values (even none), the driver runs every statement and returns the result of the last, as the previous
@@ -257,6 +268,18 @@ export class DatabaseService {
 
   async close(): Promise<void> {
     const errors: Error[] = [];
+
+    // A running query is interrupted and given a moment to end before its connection is closed
+    if (this.runningQueries.size > 0) {
+      this.connection?.interrupt();
+      this.textConnection?.interrupt();
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([
+        Promise.all([...this.runningQueries]),
+        new Promise<void>(resolve => { timer = setTimeout(resolve, 5000); })
+      ]);
+      clearTimeout(timer);
+    }
     
     try {
       if (this.textConnection) {
