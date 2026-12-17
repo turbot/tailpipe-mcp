@@ -1,14 +1,11 @@
 import { resolve } from "path";
 import { existsSync, readFileSync } from "fs";
 import { logger } from "./logger.js";
-import duckdb from 'duckdb';
+import { DuckDBInstance, DuckDBConnection, type DuckDBResultReader } from '@duckdb/node-api';
 import { executeCommand } from "../utils/command.js";
 import nodeSqlParser from "node-sql-parser";
+import { readRowObjects } from "../utils/duckdb-values.js";
 import { buildTailpipeCommand, getTailpipeEnv } from "../utils/tailpipe.js";
-
-// Define types for DuckDB callback parameters
-type DuckDBError = Error | null;
-type DuckDBRow = Record<string, any>;
 
 export type DatabaseSourceType = 'cli-arg' | 'tailpipe';
 
@@ -55,10 +52,16 @@ export function parseSqlStatements(script: string): string[] {
 }
 
 export class DatabaseService {
-  private db: duckdb.Database | null = null;
-  private connection: duckdb.Connection | null = null;
+  private db: DuckDBInstance | null = null;
+  private connection: DuckDBConnection | null = null;
+  // A second connection for DuckDB to write MAP, UNION and ARRAY values as text, in UTC (see readRowObjects)
+  private textConnection: DuckDBConnection | null = null;
   private config: DatabaseConfig;
   private isConnecting: boolean = false;
+  // Queries that use prepared statements run one at a time: the driver fails two of them overlapping on one connection
+  private preparedQueue: Promise<unknown> = Promise.resolve();
+  // Queries running now, so close() can interrupt them and wait: closing a connection under a running query leaves the process unable to exit
+  private runningQueries = new Set<Promise<void>>();
 
   private constructor(config: DatabaseConfig) {
     this.config = config;
@@ -201,25 +204,24 @@ export class DatabaseService {
   private async connect(): Promise<void> {
     // Clean up any existing connections
     await this.close();
+    this.preparedQueue = Promise.resolve();
       
     try {
       logger.debug(`Initializing DuckDB with init script: ${this.config.initScriptPath}`);
       // Use in-memory database and execute init script to bootstrap session
-      this.db = new duckdb.Database(':memory:');
-      this.connection = this.db.connect();
+      this.db = await DuckDBInstance.create(':memory:');
+      this.connection = await this.db.connect();
 
       // Read and execute the init script sequentially
       const script = readFileSync(this.config.initScriptPath, 'utf8');
       const statements = parseSqlStatements(script);
 
       for (const statement of statements) {
-        await new Promise<void>((resolve, reject) => {
-          this.connection!.run(statement, (err: DuckDBError) => {
-            if (err) return reject(err);
-            resolve();
-          });
-        });
+        await this.connection.run(statement);
       }
+
+      this.textConnection = await this.db.connect();
+      await this.textConnection.run("SET TimeZone = 'UTC'");
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       logger.error(`Failed to initialize DuckDB with init script: ${message}`);
@@ -235,29 +237,65 @@ export class DatabaseService {
     return this.runQuery(sql, params);
   }
 
-  private async runQuery(sql: string, params: any[]): Promise<any[]> {
-    return new Promise((resolve, reject) => {
-      const queryFn = params.length > 0 ? 
-        (callback: any) => this.connection!.all(sql, params, callback) :
-        (callback: any) => this.connection!.all(sql, callback);
-        
-      queryFn((err: DuckDBError, rows: DuckDBRow[]) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve(rows || []);
-        }
-      });
-    });
+  private runQuery(sql: string, params: any[]): Promise<any[]> {
+    const query = this.runQueryOnConnection(sql, params);
+    const settled = query.then(() => undefined, () => undefined);
+    this.runningQueries.add(settled);
+    void settled.then(() => this.runningQueries.delete(settled));
+    return query;
+  }
+
+  private async runQueryOnConnection(sql: string, params: any[]): Promise<any[]> {
+    const connection = this.connection!;
+
+    // Given values (even none), the driver runs every statement and returns the result of the last, as the previous
+    // driver did; without them it returns the first statement's result. Values make it use prepared statements,
+    // which fail when two overlap on one connection, so only a query of several statements takes that path, one at a time.
+    const statementCount = (await connection.extractStatements(sql)).count;
+
+    // Read every row, converting each value to plain JavaScript as the previous driver returned it
+    let reader: DuckDBResultReader;
+    if (params.length > 0 || statementCount > 1) {
+      const run = this.preparedQueue.then(() => connection.runAndReadAll(sql, params));
+      this.preparedQueue = run.catch(() => undefined);
+      reader = await run;
+    } else {
+      reader = await connection.runAndReadAll(sql);
+    }
+
+    return readRowObjects(reader, this.textConnection!);
   }
 
   async close(): Promise<void> {
     const errors: Error[] = [];
-    
+
+    // Running queries are interrupted, again for each one that starts behind another, and given up to five seconds
+    // to end before their connections are closed
+    const deadline = Date.now() + 5000;
+    while (this.runningQueries.size > 0 && Date.now() < deadline) {
+      this.connection?.interrupt();
+      this.textConnection?.interrupt();
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([
+        Promise.all([...this.runningQueries]),
+        new Promise<void>(resolve => { timer = setTimeout(resolve, 50); })
+      ]);
+      clearTimeout(timer);
+    }
+
+    try {
+      if (this.textConnection) {
+        this.textConnection.closeSync();
+        this.textConnection = null;
+      }
+    } catch (error) {
+      errors.push(error instanceof Error ? error : new Error(String(error)));
+    }
+
     try {
       if (this.connection) {
         logger.debug('Closing database connection');
-        this.connection.close();
+        this.connection.closeSync();
         this.connection = null;
       }
     } catch (error) {
@@ -267,7 +305,7 @@ export class DatabaseService {
     try {
       if (this.db) {
         logger.debug('Closing database');
-        await new Promise<void>((resolve) => this.db!.close(() => resolve()));
+        this.db.closeSync();
         this.db = null;
       }
     } catch (error) {
