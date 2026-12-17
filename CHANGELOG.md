@@ -1,3 +1,7 @@
+## [0.4.0] - 2026-12-17
+
+- DuckDB queries now go through the prebuilt `@duckdb/node-api` driver, so installing no longer compiles code. A query that returns a BIGINT in a list or struct no longer fails. (#33)
+
 ## [0.3.1] - 2026-12-16
 
 ### Security
