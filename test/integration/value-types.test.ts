@@ -106,6 +106,17 @@ describe("tailpipe_query result values", () => {
     expect(rows).toEqual([{ a: "[1, 2]", astr: "[x, NULL]", l: ["[3, 4]"], st: { a: "[5, 6]" } }]);
   });
 
+  it("writes a TIMESTAMPTZ inside a MAP, UNION or ARRAY in UTC, and leaves the session's time zone alone", async () => {
+    const rows = await query(`SET TimeZone = 'Asia/Tokyo';
+      SELECT MAP {'t': TIMESTAMPTZ '2024-01-02 03:04:05+00'} AS m, [TIMESTAMPTZ '2024-01-02 03:04:05+00']::TIMESTAMPTZ[1] AS a,
+        union_value(t := TIMESTAMPTZ '2024-01-02 03:04:05+00') AS u`);
+
+    expect(rows).toEqual([{ m: "{t='2024-01-02 03:04:05+00'}", a: "[2024-01-02 03:04:05+00]", u: "2024-01-02 03:04:05+00" }]);
+    expect(await query("SELECT current_setting('TimeZone') AS zone")).toEqual([{ zone: "Asia/Tokyo" }]);
+
+    await query("SET TimeZone = 'UTC'");
+  });
+
   it("returns the result of the last statement of several, as DuckDB's earlier driver did", async () => {
     const rows = await query("SELECT 1 AS a; SELECT 2 AS b");
 

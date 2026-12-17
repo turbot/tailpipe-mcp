@@ -102,19 +102,34 @@ async function writePendingAsText(pending: PendingText[], connection: DuckDBConn
     }
   }
 
-  for (const group of byType.values()) {
-    const reader = await connection.runAndReadAll(
-      'SELECT CAST(? AS VARCHAR[])',
-      [listValue(group.map(item => item.value))],
-      [LIST(group[0].type)]
-    );
-    const texts = (reader.getRows()[0][0] as { items: (string | null)[] }).items;
-    if (texts.length !== group.length) {
-      throw new Error(`DuckDB wrote ${texts.length} values of type ${group[0].type.toString()} as text, expected ${group.length}`);
+  // DuckDB writes a TIMESTAMPTZ in the session's time zone. The previous driver wrote it in UTC whatever the machine's
+  // zone, so the cast runs in UTC and the session's own zone is put back after.
+  const needsUtc = [...byType.keys()].some(key => /WITH TIME ZONE/i.test(key));
+  let sessionZone: string | undefined;
+  if (needsUtc) {
+    sessionZone = String((await connection.runAndReadAll("SELECT current_setting('TimeZone')")).getRows()[0][0]);
+    await connection.run("SET TimeZone = 'UTC'");
+  }
+
+  try {
+    for (const group of byType.values()) {
+      const reader = await connection.runAndReadAll(
+        'SELECT CAST(? AS VARCHAR[])',
+        [listValue(group.map(item => item.value))],
+        [LIST(group[0].type)]
+      );
+      const texts = (reader.getRows()[0][0] as { items: (string | null)[] }).items;
+      if (texts.length !== group.length) {
+        throw new Error(`DuckDB wrote ${texts.length} values of type ${group[0].type.toString()} as text, expected ${group.length}`);
+      }
+      group.forEach((item, index) => {
+        item.text = texts[index];
+      });
     }
-    group.forEach((item, index) => {
-      item.text = texts[index];
-    });
+  } finally {
+    if (sessionZone !== undefined) {
+      await connection.run(`SET TimeZone = '${sessionZone.replace(/'/g, "''")}'`);
+    }
   }
 }
 
