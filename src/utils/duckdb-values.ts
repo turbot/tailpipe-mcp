@@ -94,7 +94,17 @@ function createValueConverter(pending: PendingText[]): DuckDBValueConverter<JS> 
  * zone, and the previous driver wrote UTC whatever the machine's zone. A connection of its own means the cast never
  * changes the zone of the connection the user's queries run on, however queries overlap.
  */
-async function writePendingAsText(pending: PendingText[], textConnection: DuckDBConnection): Promise<void> {
+function writePendingAsText(pending: PendingText[], textConnection: DuckDBConnection): Promise<void> {
+  // The cast is a prepared statement, and the driver fails two of them overlapping on one connection: one at a time
+  const previous = textCastQueues.get(textConnection) ?? Promise.resolve();
+  const done = previous.then(() => castPendingAsText(pending, textConnection));
+  textCastQueues.set(textConnection, done.catch(() => undefined));
+  return done;
+}
+
+const textCastQueues = new WeakMap<DuckDBConnection, Promise<unknown>>();
+
+async function castPendingAsText(pending: PendingText[], textConnection: DuckDBConnection): Promise<void> {
   const byType = new Map<string, PendingText[]>();
   for (const item of pending) {
     const key = item.type.toString();

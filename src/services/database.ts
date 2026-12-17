@@ -1,7 +1,7 @@
 import { resolve } from "path";
 import { existsSync, readFileSync } from "fs";
 import { logger } from "./logger.js";
-import { DuckDBInstance, DuckDBConnection } from '@duckdb/node-api';
+import { DuckDBInstance, DuckDBConnection, type DuckDBResultReader } from '@duckdb/node-api';
 import { executeCommand } from "../utils/command.js";
 import nodeSqlParser from "node-sql-parser";
 import { readRowObjects } from "../utils/duckdb-values.js";
@@ -58,8 +58,8 @@ export class DatabaseService {
   private textConnection: DuckDBConnection | null = null;
   private config: DatabaseConfig;
   private isConnecting: boolean = false;
-  // Queries run one at a time on the connection: the driver's prepared statements fail when two overlap on one connection
-  private queryQueue: Promise<unknown> = Promise.resolve();
+  // Queries that use prepared statements run one at a time: the driver fails two of them overlapping on one connection
+  private preparedQueue: Promise<unknown> = Promise.resolve();
 
   private constructor(config: DatabaseConfig) {
     this.config = config;
@@ -234,29 +234,28 @@ export class DatabaseService {
     return this.runQuery(sql, params);
   }
 
-  private runQuery(sql: string, params: any[]): Promise<any[]> {
-    const result = this.queryQueue.then(() => this.runQueryNow(sql, params));
-    this.queryQueue = result.catch(() => undefined);
-    return result;
-  }
+  private async runQuery(sql: string, params: any[]): Promise<any[]> {
+    const connection = this.connection!;
 
-  private async runQueryNow(sql: string, params: any[]): Promise<any[]> {
-    // Read every row, converting each value to plain JavaScript as the previous driver returned it.
-    // The values (even none) make the driver run every statement and return the result of the last, as the
-    // previous driver did; without them it returns the first statement's result.
-    if (!this.connection || !this.textConnection) {
-      throw new Error('Database connection is closed');
+    // Given values (even none), the driver runs every statement and returns the result of the last, as the previous
+    // driver did; without them it returns the first statement's result. Values make it use prepared statements,
+    // which fail when two overlap on one connection, so only a query of several statements takes that path, one at a time.
+    const statementCount = (await connection.extractStatements(sql)).count;
+
+    // Read every row, converting each value to plain JavaScript as the previous driver returned it
+    let reader: DuckDBResultReader;
+    if (params.length > 0 || statementCount > 1) {
+      const run = this.preparedQueue.then(() => connection.runAndReadAll(sql, params));
+      this.preparedQueue = run.catch(() => undefined);
+      reader = await run;
+    } else {
+      reader = await connection.runAndReadAll(sql);
     }
-    const reader = await this.connection.runAndReadAll(sql, params);
 
-    return readRowObjects(reader, this.textConnection);
+    return readRowObjects(reader, this.textConnection!);
   }
 
   async close(): Promise<void> {
-    // Let a query that is running finish first: closing the connection under it leaves it, and every query queued
-    // behind it, waiting for ever
-    await this.queryQueue;
-
     const errors: Error[] = [];
     
     try {

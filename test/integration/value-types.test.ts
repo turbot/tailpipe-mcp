@@ -118,9 +118,19 @@ describe("tailpipe_query result values", () => {
   });
 
   it("answers queries that overlap, each with its own rows", async () => {
-    const results = await Promise.all(Array.from({ length: 12 }, (_, n) => query(`SELECT ${n} AS n, MAP {'k': ${n}} AS m`)));
+    for (let round = 0; round < 20; round++) {
+      const results = await Promise.all(Array.from({ length: 6 }, (_, n) => query(`SELECT ${n} AS n, MAP {'k': ${n}} AS m`)));
 
-    expect(results).toEqual(Array.from({ length: 12 }, (_, n) => [{ n, m: `{k=${n}}` }]));
+      expect(results).toEqual(Array.from({ length: 6 }, (_, n) => [{ n, m: `{k=${n}}` }]));
+    }
+  });
+
+  it("answers overlapping queries of several statements, each with its own last result", async () => {
+    for (let round = 0; round < 20; round++) {
+      const results = await Promise.all(Array.from({ length: 5 }, (_, n) => query(`SELECT -1 AS first; SELECT ${n} AS n`)));
+
+      expect(results).toEqual(Array.from({ length: 5 }, (_, n) => [{ n }]));
+    }
   });
 
   it("keeps the session's time zone when queries that write a TIMESTAMPTZ in a MAP overlap", async () => {
