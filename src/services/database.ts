@@ -244,12 +244,19 @@ export class DatabaseService {
     // Read every row, converting each value to plain JavaScript as the previous driver returned it.
     // The values (even none) make the driver run every statement and return the result of the last, as the
     // previous driver did; without them it returns the first statement's result.
-    const reader = await this.connection!.runAndReadAll(sql, params);
+    if (!this.connection || !this.textConnection) {
+      throw new Error('Database connection is closed');
+    }
+    const reader = await this.connection.runAndReadAll(sql, params);
 
-    return readRowObjects(reader, this.textConnection!);
+    return readRowObjects(reader, this.textConnection);
   }
 
   async close(): Promise<void> {
+    // Let a query that is running finish first: closing the connection under it leaves it, and every query queued
+    // behind it, waiting for ever
+    await this.queryQueue;
+
     const errors: Error[] = [];
     
     try {

@@ -41,5 +41,19 @@ describe("DatabaseService integration", () => {
 
     await service.close();
   });
-});
 
+  it("reconnects without hanging when a query is still running", async () => {
+    const scriptPath = join(fixturesDir, "simple.sql");
+    const service = await DatabaseService.create(scriptPath);
+
+    // A query that takes a moment, then a reconnect (as tailpipe_connect does) while it runs
+    const slow = service.executeQuery("SELECT count(*) AS n FROM range(20000) a(i), range(20000) b(j) WHERE (i * j) % 7 = 3");
+    await new Promise(resolve => setTimeout(resolve, 50));
+    await service.setDatabaseConfig({ initScriptPath: scriptPath });
+
+    await expect(slow).resolves.toHaveLength(1);
+    await expect(service.executeQuery("SELECT 1 AS x")).resolves.toEqual([{ x: 1 }]);
+
+    await service.close();
+  }, 30000);
+});
