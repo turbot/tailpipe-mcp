@@ -58,6 +58,8 @@ export class DatabaseService {
   private textConnection: DuckDBConnection | null = null;
   private config: DatabaseConfig;
   private isConnecting: boolean = false;
+  // Queries run one at a time on the connection: the driver's prepared statements fail when two overlap on one connection
+  private queryQueue: Promise<unknown> = Promise.resolve();
 
   private constructor(config: DatabaseConfig) {
     this.config = config;
@@ -232,7 +234,13 @@ export class DatabaseService {
     return this.runQuery(sql, params);
   }
 
-  private async runQuery(sql: string, params: any[]): Promise<any[]> {
+  private runQuery(sql: string, params: any[]): Promise<any[]> {
+    const result = this.queryQueue.then(() => this.runQueryNow(sql, params));
+    this.queryQueue = result.catch(() => undefined);
+    return result;
+  }
+
+  private async runQueryNow(sql: string, params: any[]): Promise<any[]> {
     // Read every row, converting each value to plain JavaScript as the previous driver returned it.
     // The values (even none) make the driver run every statement and return the result of the last, as the
     // previous driver did; without them it returns the first statement's result.

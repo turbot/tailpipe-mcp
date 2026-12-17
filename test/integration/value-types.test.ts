@@ -117,6 +117,12 @@ describe("tailpipe_query result values", () => {
     await query("SET TimeZone = 'UTC'");
   });
 
+  it("answers queries that overlap, each with its own rows", async () => {
+    const results = await Promise.all(Array.from({ length: 12 }, (_, n) => query(`SELECT ${n} AS n, MAP {'k': ${n}} AS m`)));
+
+    expect(results).toEqual(Array.from({ length: 12 }, (_, n) => [{ n, m: `{k=${n}}` }]));
+  });
+
   it("keeps the session's time zone when queries that write a TIMESTAMPTZ in a MAP overlap", async () => {
     await query("SET TimeZone = 'Asia/Tokyo'");
     const sql = "SELECT MAP {'t': TIMESTAMPTZ '2024-01-02 03:04:05+00'} AS m";
