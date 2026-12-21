@@ -50,15 +50,15 @@ Every tool call is checked in `src/tools/index.ts` against the tool's `inputSche
 
 ### 3. The init script path, from the user to the server
 
-The init script is SQL that the server runs in full, with no restriction, to set up the session. The path comes from one of:
+The init script is SQL that the server runs in full, with no restriction, to set up the session. The path comes from:
 
-1. the `init_script_path` argument of `tailpipe_connect`;
-2. the first command-line argument, then the `TAILPIPE_MCP_INIT_SCRIPT_PATH` environment variable, when the server starts;
-3. `init_script_path` in the JSON that `tailpipe connect` prints, when none of the others is given (including a `tailpipe_connect` call with no path).
+- **At start-up:** the first command-line argument, else `TAILPIPE_MCP_INIT_SCRIPT_PATH`, else the `init_script_path` in the JSON that `tailpipe connect` prints.
+- **A `tailpipe_connect` call with a path:** that path, which the model supplies.
+- **A `tailpipe_connect` call with no path:** `TAILPIPE_MCP_INIT_SCRIPT_PATH`, else the first command-line argument, else `tailpipe connect`, as at start-up.
 
-Sources 2 and 3 are the user's own configuration and are trusted. Control: the file must exist, else the server refuses to start or to reconnect.
+The command-line argument, the environment variable and the `tailpipe connect` output are the user's own configuration and are trusted. Control: the file must exist, else the server refuses to start or to reconnect.
 
-Source 1 is the exception: the model supplies it, and the file's SQL then runs with no restriction. Today that gives the model no more than `tailpipe_query` already can (boundary 2). Once #40 lands it would give more, because that restriction starts after the init script has run. This model records that and does not fix it.
+A path in a `tailpipe_connect` call is the exception: the model supplies it, and the file's SQL then runs with no restriction. Today that gives the model no more than `tailpipe_query` already can (boundary 2). Once #40 lands it would give more, because that restriction starts after the init script has run. This model records that and does not fix it.
 
 ### 4. The `tailpipe` command, from the server to the CLI
 
