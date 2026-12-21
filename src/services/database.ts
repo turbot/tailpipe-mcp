@@ -1,5 +1,6 @@
 import { resolve } from "path";
 import { existsSync, readFileSync } from "fs";
+import { homedir } from "os";
 import { logger } from "./logger.js";
 import { DuckDBInstance, DuckDBConnection, type DuckDBResultReader } from '@duckdb/node-api';
 import { executeCommand } from "../utils/command.js";
@@ -49,6 +50,42 @@ export function parseSqlStatements(script: string): string[] {
       .map(statement => statement.trim())
       .filter(statement => statement.length > 0);
   }
+}
+
+/** A SQL string literal holding `value`. */
+function sqlString(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
+/**
+ * A data path as DuckDB reads it: a URL (s3://, https://) as written, a local path made absolute against the
+ * working directory, as DuckDB resolves a relative one, with a leading ~ for the home folder.
+ */
+export function resolveDataPath(path: string): string {
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(path)) {
+    return path;
+  }
+  if (path === '~' || path.startsWith('~/')) {
+    return resolve(homedir(), path.slice(2));
+  }
+  return resolve(path);
+}
+
+/** The DATA_PATH each ATTACH statement of an init script gives, resolved as DuckDB reads it. */
+export function attachedDataPaths(statements: string[]): string[] {
+  const paths: string[] = [];
+  for (const statement of statements) {
+    if (!/^\s*attach\b/i.test(statement)) {
+      continue;
+    }
+    for (const match of statement.matchAll(/\bdata_path\s*=?\s*'((?:[^']|'')*)'/gi)) {
+      const path = match[1].replace(/''/g, "'");
+      if (path.length > 0) {
+        paths.push(resolveDataPath(path));
+      }
+    }
+  }
+  return paths;
 }
 
 export class DatabaseService {
@@ -222,11 +259,43 @@ export class DatabaseService {
 
       this.textConnection = await this.db.connect();
       await this.textConnection.run("SET TimeZone = 'UTC'");
+
+      // Last, once both connections are set up: the lock refuses every SET after it, the TimeZone above too
+      await this.restrictSession(this.connection, statements);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       logger.error(`Failed to initialize DuckDB with init script: ${message}`);
       throw error;
     }
+  }
+
+  /**
+   * Limits what the session's queries can reach to the data the init script attached. With external access off,
+   * DuckDB refuses every file outside the allowed folders (reads and writes, COPY TO and ATTACH among them), every
+   * URL and every extension install or load; it still reaches the database files already attached and its own temp
+   * folder. The DuckLake data folders are allowed, so queries can read the Parquet files under them. The lock keeps
+   * a query from turning any of this back on. The settings are the database's, so they hold on both connections.
+   */
+  private async restrictSession(connection: DuckDBConnection, initStatements: string[]): Promise<void> {
+    const dataPaths = new Set(attachedDataPaths(initStatements));
+
+    // A DuckLake catalog attached without a DATA_PATH reads its data from the path the catalog itself records
+    const catalogs = await connection.runAndReadAll("SELECT database_name FROM duckdb_databases() WHERE type = 'ducklake'");
+    for (const [catalog] of catalogs.getRows()) {
+      const options = await connection.runAndReadAll(
+        `SELECT value FROM ducklake_options(${sqlString(String(catalog))}) WHERE option_name = 'data_path'`
+      );
+      for (const [value] of options.getRows()) {
+        if (typeof value === 'string' && value.length > 0) {
+          dataPaths.add(resolveDataPath(value));
+        }
+      }
+    }
+
+    logger.debug(`Queries may reach these data folders: ${[...dataPaths].join(', ') || '(none)'}`);
+    await connection.run(`SET allowed_directories = [${[...dataPaths].map(sqlString).join(', ')}]`);
+    await connection.run("SET enable_external_access = false");
+    await connection.run("SET lock_configuration = true");
   }
 
   async executeQuery(sql: string, params: any[] = []): Promise<any[]> {
