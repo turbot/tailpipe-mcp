@@ -54,7 +54,7 @@ The init script is SQL that the server runs in full, with no restriction, to set
 
 - **At start-up:** the first command-line argument, else `TAILPIPE_MCP_INIT_SCRIPT_PATH`, else the `init_script_path` in the JSON that `tailpipe connect` prints.
 - **A `tailpipe_connect` call with a path:** that path, which the model supplies.
-- **A `tailpipe_connect` call with no path:** `TAILPIPE_MCP_INIT_SCRIPT_PATH`, else the first command-line argument, else `tailpipe connect`, as at start-up.
+- **A `tailpipe_connect` call with no path:** `TAILPIPE_MCP_INIT_SCRIPT_PATH`, else the first command-line argument, else `tailpipe connect`.
 
 The command-line argument, the environment variable and the `tailpipe connect` output are the user's own configuration and are trusted. Control: the file must exist, else the server refuses to start or to reconnect.
 
