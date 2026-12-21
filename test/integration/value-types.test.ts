@@ -106,17 +106,6 @@ describe("tailpipe_query result values", () => {
     expect(rows).toEqual([{ a: "[1, 2]", astr: "[x, NULL]", l: ["[3, 4]"], st: { a: "[5, 6]" } }]);
   });
 
-  it("writes a TIMESTAMPTZ inside a MAP, UNION or ARRAY in UTC, and leaves the session's time zone alone", async () => {
-    const rows = await query(`SET TimeZone = 'Asia/Tokyo';
-      SELECT MAP {'t': TIMESTAMPTZ '2024-01-02 03:04:05+00'} AS m, [TIMESTAMPTZ '2024-01-02 03:04:05+00']::TIMESTAMPTZ[1] AS a,
-        union_value(t := TIMESTAMPTZ '2024-01-02 03:04:05+00') AS u`);
-
-    expect(rows).toEqual([{ m: "{t='2024-01-02 03:04:05+00'}", a: "[2024-01-02 03:04:05+00]", u: "2024-01-02 03:04:05+00" }]);
-    expect(await query("SELECT current_setting('TimeZone') AS zone")).toEqual([{ zone: "Asia/Tokyo" }]);
-
-    await query("SET TimeZone = 'UTC'");
-  });
-
   it("answers queries that overlap, each with its own rows", async () => {
     for (let round = 0; round < 20; round++) {
       const results = await Promise.all(Array.from({ length: 6 }, (_, n) => query(`SELECT ${n} AS n, MAP {'k': ${n}} AS m`)));
@@ -133,20 +122,48 @@ describe("tailpipe_query result values", () => {
     }
   });
 
-  it("keeps the session's time zone when queries that write a TIMESTAMPTZ in a MAP overlap", async () => {
-    await query("SET TimeZone = 'Asia/Tokyo'");
-    const sql = "SELECT MAP {'t': TIMESTAMPTZ '2024-01-02 03:04:05+00'} AS m";
+  // A query cannot change a setting (the session is locked once the init script has run), so the init script sets the zone
+  describe("on a session whose init script sets another time zone", () => {
+    let zoned: DatabaseService;
+    let zonedCleanup: () => void;
 
-    for (let round = 0; round < 20; round++) {
-      const first = query(sql);
-      await new Promise(resolve => setImmediate(resolve));
-      const results = await Promise.all([first, query(sql), query(sql)]);
-      expect(results).toEqual(Array(3).fill([{ m: "{t='2024-01-02 03:04:05+00'}" }]));
+    beforeAll(async () => {
+      const script = createTempInitScript("SET TimeZone = 'Asia/Tokyo';");
+      zonedCleanup = script.cleanup;
+      zoned = await DatabaseService.create(script.path);
+    });
+
+    afterAll(async () => {
+      await zoned.close();
+      zonedCleanup();
+    });
+
+    async function zonedQuery(sql: string): Promise<any> {
+      const result = await handler(zoned, { sql });
+      expect(result.isError).toBe(false);
+      return JSON.parse(result.content[0].text);
     }
 
-    expect(await query("SELECT current_setting('TimeZone') AS zone")).toEqual([{ zone: "Asia/Tokyo" }]);
+    it("writes a TIMESTAMPTZ inside a MAP, UNION or ARRAY in UTC, and leaves the session's time zone alone", async () => {
+      const rows = await zonedQuery(`SELECT MAP {'t': TIMESTAMPTZ '2024-01-02 03:04:05+00'} AS m,
+        [TIMESTAMPTZ '2024-01-02 03:04:05+00']::TIMESTAMPTZ[1] AS a, union_value(t := TIMESTAMPTZ '2024-01-02 03:04:05+00') AS u`);
 
-    await query("SET TimeZone = 'UTC'");
+      expect(rows).toEqual([{ m: "{t='2024-01-02 03:04:05+00'}", a: "[2024-01-02 03:04:05+00]", u: "2024-01-02 03:04:05+00" }]);
+      expect(await zonedQuery("SELECT current_setting('TimeZone') AS zone")).toEqual([{ zone: "Asia/Tokyo" }]);
+    });
+
+    it("keeps the session's time zone when queries that write a TIMESTAMPTZ in a MAP overlap", async () => {
+      const sql = "SELECT MAP {'t': TIMESTAMPTZ '2024-01-02 03:04:05+00'} AS m";
+
+      for (let round = 0; round < 20; round++) {
+        const first = zonedQuery(sql);
+        await new Promise(resolve => setImmediate(resolve));
+        const results = await Promise.all([first, zonedQuery(sql), zonedQuery(sql)]);
+        expect(results).toEqual(Array(3).fill([{ m: "{t='2024-01-02 03:04:05+00'}" }]));
+      }
+
+      expect(await zonedQuery("SELECT current_setting('TimeZone') AS zone")).toEqual([{ zone: "Asia/Tokyo" }]);
+    });
   });
 
   it("returns the result of the last statement of several, as DuckDB's earlier driver did", async () => {

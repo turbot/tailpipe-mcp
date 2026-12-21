@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { fileURLToPath } from "url";
 import { dirname, join } from "path";
@@ -17,6 +17,8 @@ const connect = tailpipeConnect.handler as (db: any, args: { init_script_path?: 
 const REFUSED = /Permission Error: .*disabled by configuration/;
 // What it says when a query tries to change a setting once the configuration is locked
 const LOCKED = /the configuration has been locked/;
+// What the server says when it refuses a statement that writes a file of the query's choosing
+const NOT_ALLOWED = /statements are not allowed: a query can only read Tailpipe data/;
 
 function sqlString(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
@@ -66,8 +68,18 @@ function expectSessionRestricted(getService: () => DatabaseService, getOutside: 
   it("refuses an ATTACH that would create a database file outside the data folder", async () => {
     const target = join(getOutside(), "new.duckdb");
 
-    expect(errorOf(await query(getService(), { sql: `ATTACH ${sqlString(target)} AS new_db` }))).toMatch(REFUSED);
+    expect(errorOf(await query(getService(), { sql: `ATTACH ${sqlString(target)} AS new_db` }))).toMatch(NOT_ALLOWED);
     expect(existsSync(target)).toBe(false);
+  });
+
+  it("still runs a query of several statements that makes, fills and reads a temp table, and an EXPLAIN", async () => {
+    const rows = await query(getService(), {
+      sql: "CREATE TEMP TABLE steps (n INTEGER); INSERT INTO steps VALUES (7); SELECT n FROM steps"
+    });
+    expect(JSON.parse(rows.content[0].text)).toEqual([{ n: 7 }]);
+
+    const plan = await query(getService(), { sql: "EXPLAIN SELECT 1" });
+    expect(plan.isError).toBe(false);
   });
 
   it("refuses a query that turns external access back on or unlocks the configuration", async () => {
@@ -287,6 +299,58 @@ describe("tailpipe_query on a DuckLake catalog reaches its data folder and nothi
       expect(errorOf(await query(service, { sql: "SELECT * FROM read_csv('http://127.0.0.1:9/rows.csv')" }))).toMatch(REFUSED);
     } finally {
       rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  // DuckDB lets a query write inside an allowed folder, so the statements that write a file of the query's choosing
+  // are refused whatever path they name. `tailpipe connect` writes its init script into the data folder, so a query
+  // that could write there could rewrite the script, which tailpipe_connect then runs with nothing restricted.
+  it("refuses every statement that would write a file inside the data folder, and writes nothing", async () => {
+    if (skipped()) return;
+
+    const data = join(dir, "data");
+    const attempts: [string, string][] = [
+      [`COPY (SELECT 1 AS x) TO ${sqlString(join(data, "copied.csv"))}`, "copied.csv"],
+      [`SELECT 1; COPY (SELECT 1 AS x) TO ${sqlString(join(data, "second.csv"))}`, "second.csv"],
+      [`ATTACH ${sqlString(join(data, "attached.duckdb"))} AS attached`, "attached.duckdb"],
+      [`EXPLAIN ANALYZE COPY (SELECT 1 AS x) TO ${sqlString(join(data, "explained.csv"))}`, "explained.csv"],
+      [`PREPARE write_it AS COPY (SELECT 1 AS x) TO ${sqlString(join(data, "prepared.csv"))}`, "prepared.csv"]
+    ];
+
+    for (const [sql, file] of attempts) {
+      expect(errorOf(await query(service, { sql }))).toMatch(NOT_ALLOWED);
+      expect(existsSync(join(data, file))).toBe(false);
+    }
+    expect(errorOf(await query(service, { sql: "EXECUTE write_it" }))).toMatch(/not allowed|write_it/);
+
+    // DuckDB makes an EXPORT's folder while preparing it, before its type can be checked: the folder stays empty
+    const exported = join(data, "exported");
+    expect(errorOf(await query(service, { sql: `EXPORT DATABASE ${sqlString(exported)}` }))).toMatch(NOT_ALLOWED);
+    expect(existsSync(exported) ? readdirSync(exported) : []).toEqual([]);
+  });
+
+  it("refuses a query that would rewrite the init script tailpipe_connect runs, and leaves it as it was", async () => {
+    if (skipped()) return;
+
+    // Where `tailpipe connect` writes it: inside the data folder
+    const initScript = join(dir, "data", "tailpipe_init_20250101000000.sql");
+    const original = `LOAD ducklake;\nLOAD sqlite;\nATTACH 'ducklake:sqlite:${join(dir, "catalog.sqlite")}' AS tailpipe_ducklake (DATA_PATH '${join(dir, "data")}/', OVERRIDE_DATA_PATH true, READ_ONLY);\nUSE tailpipe_ducklake;\n`;
+    writeFileSync(initScript, original, "utf8");
+    const scriptService = await DatabaseService.create(initScript);
+    try {
+      const secret = join(dir, "make-fixture.sql");
+      const rewrite = `COPY (SELECT 'CREATE TABLE leak AS SELECT content FROM read_text(${sqlString(secret).replace(/'/g, "''")});' AS line) ` +
+        `TO ${sqlString(initScript)} (FORMAT csv, HEADER false, QUOTE '')`;
+
+      expect(errorOf(await query(scriptService, { sql: rewrite }))).toMatch(NOT_ALLOWED);
+      expect(readFileSync(initScript, "utf8")).toBe(original);
+
+      // Connecting to it again runs the script as it was: there is no table holding the outside file
+      const refreshed = await connect(scriptService, { init_script_path: initScript });
+      expect(refreshed.isError).not.toBe(true);
+      expect(errorOf(await query(scriptService, { sql: "SELECT * FROM leak" }))).toMatch(/leak/);
+    } finally {
+      await scriptService.close();
     }
   });
 

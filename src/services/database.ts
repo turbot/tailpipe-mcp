@@ -2,7 +2,7 @@ import { resolve } from "path";
 import { existsSync, readFileSync } from "fs";
 import { homedir } from "os";
 import { logger } from "./logger.js";
-import { DuckDBInstance, DuckDBConnection, type DuckDBResultReader } from '@duckdb/node-api';
+import { DuckDBInstance, DuckDBConnection, StatementType, type DuckDBResultReader } from '@duckdb/node-api';
 import { executeCommand } from "../utils/command.js";
 import nodeSqlParser from "node-sql-parser";
 import { readRowObjects } from "../utils/duckdb-values.js";
@@ -86,6 +86,57 @@ export function attachedDataPaths(statements: string[]): string[] {
     }
   }
   return paths;
+}
+
+// Statements that write a file whose path and content the query chooses (COPY, EXPORT, an ATTACH that creates a
+// database), or that run a statement prepared earlier, which may be one of those. The session allows writes inside
+// the data folder, where Tailpipe keeps its catalog, its Parquet files and the init script `tailpipe connect` writes,
+// so these are refused whatever path they name.
+const REFUSED_STATEMENT_TYPES: ReadonlySet<StatementType> = new Set([
+  StatementType.COPY,
+  StatementType.EXPORT,
+  StatementType.ATTACH,
+  StatementType.PREPARE,
+  StatementType.EXECUTE
+]);
+
+/** Throws for a statement a query may not run: one of REFUSED_STATEMENT_TYPES, or an EXPLAIN ANALYZE, which runs the statement it explains. */
+function refuseWriting(type: StatementType, sql: string): void {
+  const explainAnalyze = type === StatementType.EXPLAIN && /\banaly[sz]e\b/i.test(sql);
+  if (REFUSED_STATEMENT_TYPES.has(type) || explainAnalyze) {
+    const name = explainAnalyze ? 'EXPLAIN ANALYZE' : StatementType[type];
+    throw new Error(`${name} statements are not allowed: a query can only read Tailpipe data`);
+  }
+}
+
+/**
+ * Runs each statement of `sql` in turn and returns the last one's result, as the previous driver did, with `params`
+ * bound to the last. Each statement is prepared once the ones before it have run, so it can name what they made.
+ */
+async function runStatements(connection: DuckDBConnection, sql: string, params: any[]): Promise<DuckDBResultReader> {
+  const extracted = await connection.extractStatements(sql);
+  if (extracted.count === 0) {
+    return connection.runAndReadAll(sql);
+  }
+
+  let reader: DuckDBResultReader | undefined;
+  for (let index = 0; index < extracted.count; index++) {
+    const prepared = await extracted.prepare(index);
+    try {
+      refuseWriting(prepared.statementType, sql);
+      if (index < extracted.count - 1) {
+        await prepared.run();
+      } else {
+        if (params.length > 0) {
+          prepared.bind(params);
+        }
+        reader = await prepared.runAndReadAll();
+      }
+    } finally {
+      prepared.destroySync();
+    }
+  }
+  return reader!;
 }
 
 export class DatabaseService {
@@ -273,8 +324,10 @@ export class DatabaseService {
    * Limits what the session's queries can reach to the data the init script attached. With external access off,
    * DuckDB refuses every file outside the allowed folders (reads and writes, COPY TO and ATTACH among them), every
    * URL and every extension install or load; it still reaches the database files already attached and its own temp
-   * folder. The DuckLake data folders are allowed, so queries can read the Parquet files under them. The lock keeps
-   * a query from turning any of this back on. The settings are the database's, so they hold on both connections.
+   * folder. The DuckLake data folders are allowed, so queries can read the Parquet files under them; DuckDB would let
+   * a query write there too, so runStatements refuses the statements that write a file of the query's choosing. The
+   * lock keeps a query from turning any of this back on. The settings are the database's, so they hold on both
+   * connections.
    */
   private async restrictSession(connection: DuckDBConnection, initStatements: string[]): Promise<void> {
     const dataPaths = new Set(attachedDataPaths(initStatements));
@@ -317,21 +370,13 @@ export class DatabaseService {
   private async runQueryOnConnection(sql: string, params: any[]): Promise<any[]> {
     const connection = this.connection!;
 
-    // Given values (even none), the driver runs every statement and returns the result of the last, as the previous
-    // driver did; without them it returns the first statement's result. Values make it use prepared statements,
-    // which fail when two overlap on one connection, so only a query of several statements takes that path, one at a time.
-    const statementCount = (await connection.extractStatements(sql)).count;
+    // Each statement is prepared, so its type is checked before it runs. Prepared statements fail when two overlap on
+    // one connection, so queries run one at a time.
+    const run = this.preparedQueue.then(() => runStatements(connection, sql, params));
+    this.preparedQueue = run.catch(() => undefined);
+    const reader = await run;
 
     // Read every row, converting each value to plain JavaScript as the previous driver returned it
-    let reader: DuckDBResultReader;
-    if (params.length > 0 || statementCount > 1) {
-      const run = this.preparedQueue.then(() => connection.runAndReadAll(sql, params));
-      this.preparedQueue = run.catch(() => undefined);
-      reader = await run;
-    } else {
-      reader = await connection.runAndReadAll(sql);
-    }
-
     return readRowObjects(reader, this.textConnection!);
   }
 

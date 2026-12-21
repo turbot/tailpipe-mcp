@@ -5,7 +5,7 @@ import { stringifyResponse } from '../utils/format.js';
 
 export const tool: Tool = {
   name: "tailpipe_query",
-  description: `Execute read-only SQL queries against cloud and security logs using DuckDB syntax. Queries can read only the Tailpipe data: other files, URLs and changes to DuckDB settings are refused. Results are returned in JSON format. Before writing queries, you can explore available tables and their structures using the tailpipe_table_list and tailpipe_table_show commands.`,
+  description: `Execute read-only SQL queries against cloud and security logs using DuckDB syntax. Queries can read only the Tailpipe data: other files, URLs, file writes (COPY, EXPORT, ATTACH) and changes to DuckDB settings are refused. Results are returned in JSON format. Before writing queries, you can explore available tables and their structures using the tailpipe_table_list and tailpipe_table_show commands.`,
   inputSchema: {
     type: "object",
     properties: {
