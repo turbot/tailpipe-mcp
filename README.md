@@ -112,6 +112,7 @@ Database Operations:
 - **tailpipe_query**
   - Run a read-only Tailpipe SQL query using DuckDB syntax
   - Input: `sql` (string): The SQL query to execute
+  - Queries reach only the data the init script attached (the Tailpipe data folder). A read of any other file, a URL, an extension install or load, a change to DuckDB's settings, and a statement that writes a file (`COPY`, `EXPORT`, `ATTACH`, `PREPARE`, `EXECUTE`, `EXPLAIN ANALYZE`) are refused.
   
 - **tailpipe_connect**
   - Initialize or refresh the DuckDB session from a Tailpipe init SQL script
